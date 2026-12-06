@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.1.2";
+  const VERSION = "1.2.0";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -166,9 +166,10 @@
 
   /* ------------------------------------------------------------------ config */
 
-  /* The exact model list the stock workshop ships with. Kept separate so it is
-   * always available, even if the player renames or removes that provider. */
-  const STOCK_MODELS = [
+  /* The exact model lists the stock workshop ships with. Kept separate so they
+   * are always available, even if the player renames or removes that provider.
+   * UnoRouter ids are plain; LiteRouter ids carry the game's "l:" prefix. */
+  const STOCK_MODELS_U = [
     "deepseek-v4.1-flash:free",
     "gemini-3.6-flash:free",
     "gemini-3.5-flash-lite:free",
@@ -185,6 +186,48 @@
     "xing4.0-29b-a4b:free",
     "allam-2-7b:free",
   ];
+  const STOCK_MODELS_L = [
+    "l:deepseek-flash-cheap:free",
+    "l:deepseek-flash:free",
+    "l:deepseek-v3.1:free",
+    "l:deepseek-v3.2:free",
+    "l:deepseek-v4-flash-0731-cheap:free",
+    "l:deepseek-v4-flash-0731:free",
+    "l:deepseek-v4-flash-cheap:free",
+    "l:deepseek-v4-flash:free",
+    "l:deepseek-v4.1-flash-1017:free",
+    "l:deepseek-v4.1-flash-cheap:free",
+    "l:deepseek-v4.1-flash:free",
+    "l:glm-5.1-cheap:free",
+    "l:glm-5.2-cheap:free",
+    "l:glm-5.3-flash-cheap:free",
+    "l:glm-5.3-flash:free",
+    "l:hy4-flash:free",
+    "l:kimi-k2.6-cheap:free",
+    "l:kimi-k2.7-code-cheap:free",
+    "l:llama-3.3-70b-instruct:free",
+    "l:magistral-small:free",
+    "l:minimax-m2.5:free",
+    "l:minimax-m2.7:free",
+    "l:minimax-m2:free",
+    "l:minimax-m3.1-flash:free",
+    "l:ministral-3-14b-instruct:free",
+    "l:ministral-3-8b-instruct:free",
+    "l:ministral-3b-2512:free",
+    "l:mistral-large-3:free",
+    "l:muse-spark-1.2-contributor:free",
+    "l:mythomax-l2-13b:free",
+    "l:openai-gpt-oss-20b:free",
+    "l:openai-gpt-oss-safeguard-20b:free",
+    "l:qwen3-32b:free",
+    "l:qwen3-coder-30b-a3b-instruct:free",
+    "l:qwen3-coder-next:free",
+    "l:qwen3-next-80b-a3b-instruct:free",
+  ];
+  const STOCK_MODELS = [...STOCK_MODELS_U, ...STOCK_MODELS_L];
+  /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
+  const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
+  const isLiteStockModel = (m) => String(m || "").startsWith("l:");
 
   const PROVIDER_PRESETS = {
     unorouter: {
@@ -194,6 +237,15 @@
       base: "https://api.unorouter.com/v1",
       model: "",
       note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      models: [],
+    },
+    literouter: {
+      stock: true,
+      name: "LiteRouter",
+      type: "openai",
+      base: "https://api.literouter.com/v1",
+      model: "",
+      note: "The second router the stock Mod maker uses (its ids start with l:). Your key is yours; the built-in Workshop profile is separate.",
       models: [],
     },
     openrouter: {
@@ -304,18 +356,19 @@
       stockKey: true,
       custom: false,
       type: "openai",
-      base: PROVIDER_PRESETS.unorouter.base,
+      base: PROVIDER_PRESETS.literouter.base,
       key: "",
-      model: STOCK_MODELS[0],
+      model: STOCK_DEFAULT_MODEL,
       models: STOCK_MODELS.slice(),
+      stockKeys: { unorouter: "", literouter: "" },
       headers: {},
-      note: "Uses the key the Workshop already ships with, read from its loaded script. Same endpoint and 15 models as the stock Make a mod.",
+      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default; UnoRouter models still work. Same stock list as Make a mod.",
     };
     return {
       schema: 1,
-      providerId: "unorouter",
+      providerId: "stock-workshop",
       providers,
-      model: "deepseek-v4.1-flash:free",
+      model: STOCK_DEFAULT_MODEL,
       systemPromptPreset: "balanced",
       systemPrompt: "",
       customPrompts: [],

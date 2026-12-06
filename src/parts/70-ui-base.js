@@ -269,10 +269,15 @@
   function modelOptions() {
     const p = activeProvider();
     const own = (p && p.models ? p.models : []).filter(isChatModel);
-    const ids = p && p.stockKey ? STOCK_MODELS.slice() : [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
+    if (p && p.stockKey) {
+      const current = chatModel();
+      const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
+      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS_L.map(opt).join("") + "</optgroup>" +
+        '<optgroup label="UnoRouter">' + STOCK_MODELS_U.map(opt).join("") + "</optgroup>";
+    }
+    const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
-    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + placeholder + ids.map(opt).join("") + "</optgroup>";
     return placeholder + '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
   }
 

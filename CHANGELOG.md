@@ -7,6 +7,29 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-06
+
+### Changed
+
+- **Workshop stock now mirrors the game's two routers.** The game added LiteRouter next to
+  UnoRouter: 36 LiteRouter ids (prefixed `l:`) and the same 15 UnoRouter ids. The stock
+  profile lists both, LiteRouter first, and defaults to `l:deepseek-v4.1-flash:free`.
+- Stock ids starting with `l:` are sent to `https://api.literouter.com/v1` with the
+  LiteRouter key, and the prefix is stripped before the request. Other ids keep using
+  `https://api.unorouter.com/v1` with the UnoRouter key.
+- Added a **LiteRouter** BYOK preset.
+- The model picker and the stock model browser are grouped by router.
+
+### Fixed
+
+- **The Workshop stock keys are read again.** The game now scrambles `AI_KEY` and `AI_KEY_L`
+  with its own LCG/XOR routine, so the old plain-string reader found nothing and every
+  stock request failed. Both keys are decoded in memory with the same routine.
+- A decode that does not look like a key is treated as "not found" instead of being sent as
+  an authorization header.
+- Settings shows which of the two stock keys were found; **Refresh stock keys** re-reads
+  both.
+
 ## [1.1.2] — 2026-12-06
 
 ### Fixed

@@ -37,12 +37,12 @@ temp, or `C:`. See [AGENTS.md](AGENTS.md).
 - The palette button and then the gear are the two right-most header buttons, in that
   order.
 - The existing Workshop row must open this maker; do not add a new menu row.
-- Keep the Workshop stock profile read-only and separate from UnoRouter.
+- Keep the Workshop stock profile read-only and separate from LiteRouter/UnoRouter.
 
 ## Changing providers or prompts
 
 - Never commit a key or token.
-- The Workshop stock key is read at runtime. Do not paste it into source.
+- The Workshop stock keys are read at runtime and decoded in memory. Do not paste them into source.
 - Keep image generators filtered from model lists; vision models are fine.
 - Provider adapters share the neutral message shape in `docs/ARCHITECTURE.md`; update all
   three (OpenAI, Anthropic, Google) when the shape changes.

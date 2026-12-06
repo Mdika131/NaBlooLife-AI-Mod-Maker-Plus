@@ -9,9 +9,10 @@ does not contain game code. Read this before changing anything.
 - It hooks the existing **Workshop → Make a mod** row and replaces that screen. It must not
   add a new menu row or edit `workshop.js`, `game.html`, or any game file.
 - The UI deliberately reuses the stock maker's Instagram-style layout, its seven themes,
-  its wallpapers, its composer, and its 15 stock model ids.
-- Providers: Workshop stock (read-only, key read from the loaded game script), UnoRouter,
-  OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom.
+  its wallpapers, its composer, and its stock model ids.
+- Providers: Workshop stock (read-only, keys read from the loaded game script), LiteRouter,
+  UnoRouter, OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama,
+  LM Studio, custom.
 - Reasoning modes: Fast, Plan, Deep (plan → write → review → repair).
 - Resume: `chat.resume` checkpoints the plan, tool rounds, code and review; **Continue** resumes from the last completed stage after a stop, error or reload.
 - MCP: Streamable HTTP, client-side, with approval prompts.
@@ -57,14 +58,15 @@ No dependencies. Node 20+ for `import.meta.dirname`.
 ### Do not ship secrets
 
 - Never commit API keys, MCP tokens, `.dev.vars`, request logs, or IndexedDB dumps.
-- The Workshop stock key is read at runtime from the loaded game script. It must never be
-  written into source, `dist`, docs, exports, or storage.
+- The Workshop stock keys are read at runtime from the loaded game script and decoded in
+  memory. They must never be written into source, `dist`, docs, exports, or storage.
 - User keys stay in IndexedDB. Exports strip keys and tokens by default.
 
 ### Do not hardcode models
 
-- `STOCK_MODELS` is the only allowed model list. It mirrors the 15 ids shipped by the game's
-  Workshop.
+- `STOCK_MODELS_U` (15 UnoRouter ids), `STOCK_MODELS_L` (36 LiteRouter ids, prefixed `l:`)
+  and their `STOCK_MODELS` concatenation are the only allowed model lists. They mirror the
+  ids shipped by the game's Workshop; `STOCK_DEFAULT_MODEL` mirrors its default.
 - Every BYOK provider preset must start with `model: ""` and `models: []`. Models come from
   `fetchModels()` or from the player typing an id.
 - Do not add provider-specific default model ids or model-name checks. Capability settings
@@ -76,8 +78,9 @@ No dependencies. Node 20+ for `import.meta.dirname`.
   the capture-phase hook.
 - Reuse the stock classes (`ig-*`), themes, wallpapers, emoji/sticker bar, and model list.
   New controls should use the same CSS variables and visual language.
-- The Workshop stock profile is separate from UnoRouter and is read-only: no key field, no
-  editable endpoint, no rename/remove.
+- The Workshop stock profile is separate from LiteRouter/UnoRouter and is read-only: no key
+  field, no editable endpoint, no rename/remove. It routes `l:` ids to LiteRouter and the
+  rest to UnoRouter, like the game.
 - Image generators are filtered everywhere; vision models stay.
 
 ### Safety

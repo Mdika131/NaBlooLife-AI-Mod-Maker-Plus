@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.1.2
+# Release notes — AI Mod Maker+ v1.2.0
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,43 +6,26 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.1.2
+### AI Mod Maker+ v1.2.0
 
-Model lists are no longer hardcoded, plus resume and the Gemini fixes.
+LiteRouter support, and the Workshop stock keys work again.
 
-**Models**
+**Workshop stock**
 
-- **No non-stock model ids are bundled.** Every BYOK preset starts empty. Add a key, press
-  **Fetch models**, and pick one — or type the id your provider documents.
-- The **Workshop stock** profile keeps the game's 15 ids, including
-  `deepseek-v4.1-flash:free`. UnoRouter's public catalog does not currently list that one;
-  pick another stock model if it fails.
-- A **Select a model…** placeholder and a Settings prompt appear when a profile has a key
-  but no model yet.
-- Native Gemini thinking is no longer gated on a model-name check; it is applied when the
-  **Native reasoning** setting is on and can be turned off if a model rejects it.
+- The game's Make a mod now uses **two routers**: LiteRouter (36 ids, prefixed `l:`) and
+  UnoRouter (15 ids). The stock profile lists both, LiteRouter first.
+- **LiteRouter is the default**, starting on `l:deepseek-v4.1-flash:free`.
+- Ids starting with `l:` go to `https://api.literouter.com/v1` with the LiteRouter key and
+  the prefix is stripped. The other ids still go to `https://api.unorouter.com/v1`.
+- The game now scrambles both keys with its own `_d()` routine. The add-on decodes them the
+  same way, in memory only — nothing is written to storage or exports.
+- The settings panel shows which keys were found; **Refresh stock keys** re-reads them.
 
-**Resume**
+**Also**
 
-- A long generation can stop from a dropped connection, timeout, reload or Stop.
-- The plan, tool results, extracted code, review and repair stage are checkpointed.
-- A **Continue** banner resumes only the unfinished step; **Discard** throws it away.
-- Checkpoints live in IndexedDB with the chat and survive a full reload.
-- Sending a new message clears an old checkpoint.
-
-**Gemini**
-
-- Gemini 3 tool calls preserve the required `thoughtSignature`.
-- Gemini requests use `contents[].parts[]` (the earlier `Unknown name "content"` 400 is fixed).
-
-**Also in this build**
-
-- Composer keeps focus and drafts while streaming.
-- Chat scroll stays where you are reading.
-- Syntax errors and high-severity findings trigger repair.
-- Unchecking every MCP tool blocks that server.
-- Browse models button; image-generator models filtered.
-- Themed scrollbars, stock layout, themes and wallpapers.
+- New **LiteRouter** BYOK preset (your own key, separate from the stock profile).
+- The model picker is grouped by router, with the `l:` prefix visible on stock ids.
+- A failed key decode now reports "not found" instead of sending garbage as a key.
 
 **Install**
 
@@ -58,8 +41,8 @@ does not update an installed source.
 
 **Compatibility**
 
-Built against the current NaBlooLife Overhaul Workshop (`scripts/tools/workshop.js?v=18`).
-Hooks the existing `[data-w="ai"]` row; no game files are modified.
+Built against the current NaBlooLife Overhaul Workshop (`scripts/tools/workshop.js?v=19`,
+commit `4d2184d`). Hooks the existing `[data-w="ai"]` row; no game files are modified.
 
 **License**
 
@@ -70,17 +53,14 @@ Unofficial add-on.
 
 ## Workshop / listing update
 
-**v1.1.2 — model lists + resume**
+**v1.2.0 — LiteRouter + scrambled stock keys**
 
-- Removed all hardcoded non-stock model ids. Use Fetch models or type an id.
-- Workshop stock profile keeps the game's 15 models, including the old DeepSeek id.
-- Added **Continue** after a stop, timeout or reload.
-- Fixed Gemini 3 `thoughtSignature` tool calls.
-- Fixed Gemini `contents[].parts[]` payloads.
-- Composer keeps focus and drafts while streaming.
-- Chat scroll stays where you are reading.
-- Syntax errors trigger repair.
-- Unchecking all MCP tools blocks the server.
-- Added Browse models; filtered image-generation models.
+- Workshop stock now mirrors the game's two routers: 36 LiteRouter ids (default) + 15
+  UnoRouter ids.
+- Stock defaults to `l:deepseek-v4.1-flash:free`.
+- Both scrambled stock keys are decoded at runtime, in memory.
+- Added a LiteRouter BYOK preset.
+- Model picker grouped by router.
+- Fixed: the old plain-string key reader found nothing after the game's update.
 
 Reinstall the `.js` after updating.

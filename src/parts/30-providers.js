@@ -31,6 +31,21 @@
 
   const baseUrl = (p) => String(p.base || "").replace(/\/+$/, "");
 
+  /* The stock profile mirrors the game's two routers: ids prefixed with "l:"
+   * go to LiteRouter with its own key, the rest to UnoRouter. The prefix is a
+   * stock-maker marker and is never sent to the API. */
+  function stockRoute(p, model) {
+    const m = String(model || "");
+    const keys = (p && p.stockKeys) || {};
+    if (p && p.stockKey && isLiteStockModel(m)) {
+      return { base: PROVIDER_PRESETS.literouter.base, key: keys.literouter || "", model: m.slice(2) };
+    }
+    if (p && p.stockKey) {
+      return { base: PROVIDER_PRESETS.unorouter.base, key: keys.unorouter || p.key || "", model: m };
+    }
+    return { base: baseUrl(p), key: p && p.key, model: m };
+  }
+
   function withQuery(url, p) {
     if (p.type !== "google") return url;
     return url + (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(p.key || "");
@@ -316,7 +331,8 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const model = String(p.model || "");
+    const route = stockRoute(p, p.model);
+    const model = route.model;
     const body = {
       model,
       messages: toOpenAIMessages(o.system, o.messages),
@@ -333,14 +349,14 @@
       body.tools = toolDefsOpenAI(o.tools);
       body.tool_choice = "auto";
     }
-    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|chutes/i.test(p.id)) {
+    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|literouter|chutes/i.test(p.id)) {
       body.reasoning = { effort: S.cfg.reasoningEffort || "medium" };
     }
     // No response_format: several free OpenAI-compatible endpoints reject it.
     // The planner/reviewer prompts already ask for JSON-only output.
 
     try {
-      const res = await fetch(baseUrl(p) + "/chat/completions", { method: "POST", headers: authHeaders(p), body: JSON.stringify(body), signal: ab.signal });
+      const res = await fetch(route.base + "/chat/completions", { method: "POST", headers: authHeaders({ ...p, key: route.key }), body: JSON.stringify(body), signal: ab.signal });
       if (!res.ok) throw await providerError(res, p);
       let text = "",
         reasoning = "",
@@ -562,6 +578,7 @@
   /* ------------------------------------------------------------ model list */
 
   async function fetchModels(p) {
+    if (p && p.stockKey) throw new Error("The Workshop stock list is managed by the game. Pick one of its models instead.");
     const ab = makeAbort(null);
     const h = authHeaders(p);
     try {

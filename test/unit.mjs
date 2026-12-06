@@ -65,7 +65,49 @@ for (const [id, p] of Object.entries(I.PROVIDER_PRESETS)) {
   assert.equal(p.model, "", id + " must not hardcode a model");
   assert.equal(p.models.length, 0, id + " must not hardcode a model list");
 }
-assert.equal(I.STOCK_MODELS.length, 15, "stock list stays explicit");
+assert.equal(I.STOCK_MODELS_U.length, 15, "UnoRouter stock list stays explicit");
+assert.equal(I.STOCK_MODELS_L.length, 36, "LiteRouter stock list stays explicit");
+assert.equal(I.STOCK_MODELS.length, 51, "stock list stays explicit");
+assert.equal(I.STOCK_DEFAULT_MODEL, "l:deepseek-v4.1-flash:free", "stock defaults to LiteRouter");
+const stockCfg = I.defaultConfig();
+assert.equal(stockCfg.providerId, "stock-workshop", "stock profile is the default provider");
+assert.equal(stockCfg.providers["stock-workshop"].model, I.STOCK_DEFAULT_MODEL);
+
+// The game scrambles both keys with its own LCG + XOR routine. Decode the same way.
+function scramble(text, seed) {
+  const n = text.length;
+  let x = seed >>> 0;
+  const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x >>> 8);
+  const k = [];
+  for (let i = 0; i < n; i++) k.push(r() & 255);
+  const p = [];
+  for (let i = 0; i < n; i++) p.push(i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = r() % (i + 1);
+    const t = p[i];
+    p[i] = p[j];
+    p[j] = t;
+  }
+  const a = new Array(n);
+  for (let i = 0; i < n; i++) a[p[i]] = ((text.charCodeAt(i) ^ k[i]) + (i * 7 + 13)) & 255;
+  return a;
+}
+const plain = "sk-test-key-1234567890";
+assert.equal(I.unscrambleKey(scramble(plain, 2654435761), 2654435761), plain);
+assert.equal(I.keyFromScript('const AI_KEY = "sk-plain";', "AI_KEY"), "sk-plain");
+assert.equal(I.keyFromScript('const AI_KEY_L = "sk-lite";', "AI_KEY"), "", "AI_KEY must not match AI_KEY_L");
+assert.equal(I.keyFromScript("const AI_KEY = _d([" + scramble(plain, 7).join(",") + "], 7);", "AI_KEY"), plain);
+assert.equal(I.keyFromScript("const AI_KEY = _d([1,2,3], 9);", "AI_KEY"), "", "a bad decode is rejected");
+
+const stock = { ...stockCfg.providers["stock-workshop"], stockKeys: { unorouter: "sk-u", literouter: "sk-l" } };
+const lite = I.stockRoute(stock, "l:deepseek-v4.1-flash:free");
+assert.equal(lite.base, "https://api.literouter.com/v1");
+assert.equal(lite.key, "sk-l");
+assert.equal(lite.model, "deepseek-v4.1-flash:free", "l: prefix is stripped");
+const uno = I.stockRoute(stock, "deepseek-v4.1-flash:free");
+assert.equal(uno.base, "https://api.unorouter.com/v1");
+assert.equal(uno.key, "sk-u");
+assert.equal(uno.model, "deepseek-v4.1-flash:free");
 
 const safe = I.validateMod('(() => { "use strict"; if (typeof say === "function") say("hi"); })();');
 assert.equal(safe.ok, true, JSON.stringify(safe.issues));

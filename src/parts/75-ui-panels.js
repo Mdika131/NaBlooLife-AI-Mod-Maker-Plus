@@ -166,8 +166,10 @@
       '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
     ];
     if (stock) {
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop. Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>');
+      const keys = p.stockKeys || {};
+      const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
     } else {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
         '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
@@ -180,8 +182,9 @@
       "</div></details>",
     );
     if (stock) {
-      out.push('<label class="aipp-field"><span>Endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(p.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">The key and endpoint are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+      out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
+      out.push('<label class="aipp-field"><span>UnoRouter endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.unorouter.base) + '" disabled></label>');
+      out.push('<p class="aipp-hint">Both keys and endpoints are taken from the Workshop script. They cannot be edited or revealed here.</p>');
     } else {
       out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
       out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
@@ -299,7 +302,9 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stock = p.stockKey ? STOCK_MODELS.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockU = p.stockKey ? STOCK_MODELS_U.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockCount = stockL.length + stockU.length;
     const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
@@ -308,20 +313,23 @@
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and key come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and keys come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="apply-model">Use this model</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch from provider</button></div>',
       "</div>",
-      stock.length
-        ? '<div class="aipp-card"><b>Workshop stock models <span class="ibadge">built-in</span></b><p>From the game\'s original Make a mod list. Key and endpoint are managed by the Workshop.</p></div>' + stock.map((m) => row(m, "stock model · built-in key")).join("")
+      stockL.length
+        ? '<div class="aipp-card"><b>LiteRouter <span class="ibadge">default · built-in</span></b><p>The stock LiteRouter list. The <b>l:</b> prefix is stripped before the request.</p></div>' + stockL.map((m) => row(m, "LiteRouter · built-in key")).join("")
+        : "",
+      stockU.length
+        ? '<div class="aipp-card"><b>UnoRouter <span class="ibadge">built-in</span></b><p>The stock UnoRouter list, still available.</p></div>' + stockU.map((m) => row(m, "UnoRouter · built-in key")).join("")
         : "",
       own.length
         ? '<div class="aipp-card"><b>' + esc(providerLabel(p)) + ' models</b></div>' + own.map((m) => row(m, "cached from this provider")).join("")
         : "",
-      (stock.length || own.length) ? "" : '<div class="aipp-card"><p>No models here. Type one above or fetch the list.</p></div>',
+      (stockCount || own.length) ? "" : '<div class="aipp-card"><p>No models here. Type one above or fetch the list.</p></div>',
       '<div style="height:24px"></div>',
     ].join("");
     openScreen();
@@ -588,7 +596,8 @@
       },
       "use-stock-key": safe(async () => {
         const p = await ensureStockProfile();
-        if (!p || !p.key) return toast("Stock key", "Could not read the key from the Workshop script. Open the Workshop in the game first.", true);
+        const keys = (p && p.stockKeys) || {};
+        if (!p || !(keys.literouter || keys.unorouter)) return toast("Stock key", "Could not read the keys from the Workshop script. Open the Workshop in the game first.", true);
         S.cfg.providerId = p.id;
         if (S.chat) {
           S.chat.providerId = p.id;
@@ -598,11 +607,13 @@
         await saveConfig();
         if (S.chat) await saveChat(S.chat);
         renderChat();
-        toast("Workshop stock", "Using the Workshop's built-in key with its 15 models.");
+        toast("Workshop stock", "Using the Workshop's built-in keys and stock models.");
       }),
       "refresh-stock-key": safe(async () => {
         const p = await ensureStockProfile();
-        toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");
+        const keys = (p && p.stockKeys) || {};
+        const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
+        toast("Stock key", got.length ? "Loaded from the Workshop script: " + got.join(" + ") + "." : "Not found in the loaded Workshop script.");
         renderSettings();
       }),
       "add-provider": safe(async () => {

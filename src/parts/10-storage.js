@@ -67,6 +67,7 @@
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
       if (p.stockKey || !keepUserKeys) p.key = "";
+      if (p.stockKey) p.stockKeys = {};
     }
     for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
     return copy;
@@ -80,7 +81,7 @@
     if (stockProfile) {
       stockProfile.stockKey = true;
       stockProfile.key = "";
-      stockProfile.base = PROVIDER_PRESETS.unorouter.base;
+      stockProfile.base = PROVIDER_PRESETS.literouter.base;
       stockProfile.models = STOCK_MODELS.slice();
     }
     // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
@@ -88,7 +89,9 @@
     if (!saved) {
       const oldModel = lsGet("fl-ws-ai-model");
       if (oldModel) {
-        S.cfg.providers.unorouter.model = oldModel;
+        if (isStockModel(oldModel)) S.cfg.providers["stock-workshop"].model = oldModel;
+        const preset = isLiteStockModel(oldModel) ? "literouter" : "unorouter";
+        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = oldModel;
         S.cfg.model = oldModel;
         const oldTheme = lsGet("fl-ws-ai-theme");
         if (["dark", "light", "purple", "hacker", "sunset", "pink", "ocean"].includes(oldTheme)) S.cfg.theme = oldTheme;
@@ -232,30 +235,74 @@
     return S.chat;
   }
 
-  /* The stock maker keeps its API key in a closure. Read it from the script
-   * the game already loaded, so this add-on never has to ship the key itself. */
-  async function discoverStockKey() {
+  /* The stock maker keeps its API keys in a closure. Read them from the script
+   * the game already loaded, so this add-on never has to ship a key itself.
+   * Both keys are scrambled with the game's own _d() routine; decode the same
+   * way, in memory only. */
+  function unscrambleKey(a, seed) {
+    const n = a.length;
+    let x = seed >>> 0;
+    const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x >>> 8);
+    const k = [];
+    for (let i = 0; i < n; i++) k.push(r() & 255);
+    const p = [];
+    for (let i = 0; i < n; i++) p.push(i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = r() % (i + 1);
+      const t = p[i];
+      p[i] = p[j];
+      p[j] = t;
+    }
+    let o = "";
+    for (let i = 0; i < n; i++) o += String.fromCharCode(((a[p[i]] - (i * 7 + 13)) & 255) ^ k[i]);
+    return o;
+  }
+
+  function keyFromScript(text, name) {
+    const re = new RegExp("\\b(?:const|let|var)\\s+" + name + "\\s*=\\s*([\\s\\S]{0,1600}?);");
+    const m = re.exec(text);
+    if (!m) return "";
+    const rhs = m[1].trim();
+    const lit = /^["']([^"']+)["']$/.exec(rhs);
+    if (lit) return lit[1];
+    const scr = /^[A-Za-z_$][\w$]*\(\s*\[([^\]]*)\]\s*,\s*(\d+)\s*\)$/.exec(rhs);
+    if (!scr) return "";
+    const arr = scr[1].split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n));
+    if (!arr.length) return "";
+    const key = unscrambleKey(arr, Number(scr[2]));
+    // UnoRouter keys look like sk-…; LiteRouter ships a 64-char hex key.
+    // A failed decode must not be used as a key; let the UI say "not found".
+    return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) || /^[0-9a-f]{64}$/i.test(key) ? key : "";
+  }
+
+  async function discoverStockKeys() {
+    const out = { unorouter: "", literouter: "" };
     try {
       const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
-      if (!s || !s.src) return "";
+      if (!s || !s.src) return out;
       const res = await fetch(s.src, { cache: "no-store" });
-      if (!res.ok) return "";
+      if (!res.ok) return out;
       const text = await res.text();
-      const m = /\b(?:const|let|var)\s+AI_KEY\s*=\s*["']([^"']+)["']/.exec(text);
-      return m ? m[1] : "";
-    } catch {
-      return "";
-    }
+      out.unorouter = keyFromScript(text, "AI_KEY");
+      out.literouter = keyFromScript(text, "AI_KEY_L");
+    } catch {}
+    return out;
+  }
+
+  async function discoverStockKey() {
+    const keys = await discoverStockKeys();
+    return keys.unorouter || keys.literouter;
   }
 
   async function ensureStockProfile() {
     const p = S.cfg.providers["stock-workshop"];
     if (!p) return null;
-    // Always re-read: the Workshop key can rotate between game versions.
-    const key = await discoverStockKey();
-    p.key = key;
+    // Always re-read: the Workshop keys can rotate between game versions.
+    const keys = await discoverStockKeys();
+    p.stockKeys = { unorouter: keys.unorouter, literouter: keys.literouter };
+    p.key = keys.unorouter || keys.literouter;
     const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
-    if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
+    if (p.key && !hadAnyKey && (S.cfg.providerId === "unorouter" || S.cfg.providerId === "literouter")) {
       S.cfg.providerId = "stock-workshop";
       if (S.chat) {
         S.chat.providerId = "stock-workshop";

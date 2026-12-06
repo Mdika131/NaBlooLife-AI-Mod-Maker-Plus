@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.1.2";
+  const VERSION = "1.2.0";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -166,9 +166,10 @@
 
   /* ------------------------------------------------------------------ config */
 
-  /* The exact model list the stock workshop ships with. Kept separate so it is
-   * always available, even if the player renames or removes that provider. */
-  const STOCK_MODELS = [
+  /* The exact model lists the stock workshop ships with. Kept separate so they
+   * are always available, even if the player renames or removes that provider.
+   * UnoRouter ids are plain; LiteRouter ids carry the game's "l:" prefix. */
+  const STOCK_MODELS_U = [
     "deepseek-v4.1-flash:free",
     "gemini-3.6-flash:free",
     "gemini-3.5-flash-lite:free",
@@ -185,6 +186,48 @@
     "xing4.0-29b-a4b:free",
     "allam-2-7b:free",
   ];
+  const STOCK_MODELS_L = [
+    "l:deepseek-flash-cheap:free",
+    "l:deepseek-flash:free",
+    "l:deepseek-v3.1:free",
+    "l:deepseek-v3.2:free",
+    "l:deepseek-v4-flash-0731-cheap:free",
+    "l:deepseek-v4-flash-0731:free",
+    "l:deepseek-v4-flash-cheap:free",
+    "l:deepseek-v4-flash:free",
+    "l:deepseek-v4.1-flash-1017:free",
+    "l:deepseek-v4.1-flash-cheap:free",
+    "l:deepseek-v4.1-flash:free",
+    "l:glm-5.1-cheap:free",
+    "l:glm-5.2-cheap:free",
+    "l:glm-5.3-flash-cheap:free",
+    "l:glm-5.3-flash:free",
+    "l:hy4-flash:free",
+    "l:kimi-k2.6-cheap:free",
+    "l:kimi-k2.7-code-cheap:free",
+    "l:llama-3.3-70b-instruct:free",
+    "l:magistral-small:free",
+    "l:minimax-m2.5:free",
+    "l:minimax-m2.7:free",
+    "l:minimax-m2:free",
+    "l:minimax-m3.1-flash:free",
+    "l:ministral-3-14b-instruct:free",
+    "l:ministral-3-8b-instruct:free",
+    "l:ministral-3b-2512:free",
+    "l:mistral-large-3:free",
+    "l:muse-spark-1.2-contributor:free",
+    "l:mythomax-l2-13b:free",
+    "l:openai-gpt-oss-20b:free",
+    "l:openai-gpt-oss-safeguard-20b:free",
+    "l:qwen3-32b:free",
+    "l:qwen3-coder-30b-a3b-instruct:free",
+    "l:qwen3-coder-next:free",
+    "l:qwen3-next-80b-a3b-instruct:free",
+  ];
+  const STOCK_MODELS = [...STOCK_MODELS_U, ...STOCK_MODELS_L];
+  /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
+  const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
+  const isLiteStockModel = (m) => String(m || "").startsWith("l:");
 
   const PROVIDER_PRESETS = {
     unorouter: {
@@ -194,6 +237,15 @@
       base: "https://api.unorouter.com/v1",
       model: "",
       note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      models: [],
+    },
+    literouter: {
+      stock: true,
+      name: "LiteRouter",
+      type: "openai",
+      base: "https://api.literouter.com/v1",
+      model: "",
+      note: "The second router the stock Mod maker uses (its ids start with l:). Your key is yours; the built-in Workshop profile is separate.",
       models: [],
     },
     openrouter: {
@@ -304,18 +356,19 @@
       stockKey: true,
       custom: false,
       type: "openai",
-      base: PROVIDER_PRESETS.unorouter.base,
+      base: PROVIDER_PRESETS.literouter.base,
       key: "",
-      model: STOCK_MODELS[0],
+      model: STOCK_DEFAULT_MODEL,
       models: STOCK_MODELS.slice(),
+      stockKeys: { unorouter: "", literouter: "" },
       headers: {},
-      note: "Uses the key the Workshop already ships with, read from its loaded script. Same endpoint and 15 models as the stock Make a mod.",
+      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default; UnoRouter models still work. Same stock list as Make a mod.",
     };
     return {
       schema: 1,
-      providerId: "unorouter",
+      providerId: "stock-workshop",
       providers,
-      model: "deepseek-v4.1-flash:free",
+      model: STOCK_DEFAULT_MODEL,
       systemPromptPreset: "balanced",
       systemPrompt: "",
       customPrompts: [],
@@ -590,6 +643,7 @@
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
       if (p.stockKey || !keepUserKeys) p.key = "";
+      if (p.stockKey) p.stockKeys = {};
     }
     for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
     return copy;
@@ -603,7 +657,7 @@
     if (stockProfile) {
       stockProfile.stockKey = true;
       stockProfile.key = "";
-      stockProfile.base = PROVIDER_PRESETS.unorouter.base;
+      stockProfile.base = PROVIDER_PRESETS.literouter.base;
       stockProfile.models = STOCK_MODELS.slice();
     }
     // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
@@ -611,7 +665,9 @@
     if (!saved) {
       const oldModel = lsGet("fl-ws-ai-model");
       if (oldModel) {
-        S.cfg.providers.unorouter.model = oldModel;
+        if (isStockModel(oldModel)) S.cfg.providers["stock-workshop"].model = oldModel;
+        const preset = isLiteStockModel(oldModel) ? "literouter" : "unorouter";
+        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = oldModel;
         S.cfg.model = oldModel;
         const oldTheme = lsGet("fl-ws-ai-theme");
         if (["dark", "light", "purple", "hacker", "sunset", "pink", "ocean"].includes(oldTheme)) S.cfg.theme = oldTheme;
@@ -755,30 +811,74 @@
     return S.chat;
   }
 
-  /* The stock maker keeps its API key in a closure. Read it from the script
-   * the game already loaded, so this add-on never has to ship the key itself. */
-  async function discoverStockKey() {
+  /* The stock maker keeps its API keys in a closure. Read them from the script
+   * the game already loaded, so this add-on never has to ship a key itself.
+   * Both keys are scrambled with the game's own _d() routine; decode the same
+   * way, in memory only. */
+  function unscrambleKey(a, seed) {
+    const n = a.length;
+    let x = seed >>> 0;
+    const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x >>> 8);
+    const k = [];
+    for (let i = 0; i < n; i++) k.push(r() & 255);
+    const p = [];
+    for (let i = 0; i < n; i++) p.push(i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = r() % (i + 1);
+      const t = p[i];
+      p[i] = p[j];
+      p[j] = t;
+    }
+    let o = "";
+    for (let i = 0; i < n; i++) o += String.fromCharCode(((a[p[i]] - (i * 7 + 13)) & 255) ^ k[i]);
+    return o;
+  }
+
+  function keyFromScript(text, name) {
+    const re = new RegExp("\\b(?:const|let|var)\\s+" + name + "\\s*=\\s*([\\s\\S]{0,1600}?);");
+    const m = re.exec(text);
+    if (!m) return "";
+    const rhs = m[1].trim();
+    const lit = /^["']([^"']+)["']$/.exec(rhs);
+    if (lit) return lit[1];
+    const scr = /^[A-Za-z_$][\w$]*\(\s*\[([^\]]*)\]\s*,\s*(\d+)\s*\)$/.exec(rhs);
+    if (!scr) return "";
+    const arr = scr[1].split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n));
+    if (!arr.length) return "";
+    const key = unscrambleKey(arr, Number(scr[2]));
+    // UnoRouter keys look like sk-…; LiteRouter ships a 64-char hex key.
+    // A failed decode must not be used as a key; let the UI say "not found".
+    return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) || /^[0-9a-f]{64}$/i.test(key) ? key : "";
+  }
+
+  async function discoverStockKeys() {
+    const out = { unorouter: "", literouter: "" };
     try {
       const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
-      if (!s || !s.src) return "";
+      if (!s || !s.src) return out;
       const res = await fetch(s.src, { cache: "no-store" });
-      if (!res.ok) return "";
+      if (!res.ok) return out;
       const text = await res.text();
-      const m = /\b(?:const|let|var)\s+AI_KEY\s*=\s*["']([^"']+)["']/.exec(text);
-      return m ? m[1] : "";
-    } catch {
-      return "";
-    }
+      out.unorouter = keyFromScript(text, "AI_KEY");
+      out.literouter = keyFromScript(text, "AI_KEY_L");
+    } catch {}
+    return out;
+  }
+
+  async function discoverStockKey() {
+    const keys = await discoverStockKeys();
+    return keys.unorouter || keys.literouter;
   }
 
   async function ensureStockProfile() {
     const p = S.cfg.providers["stock-workshop"];
     if (!p) return null;
-    // Always re-read: the Workshop key can rotate between game versions.
-    const key = await discoverStockKey();
-    p.key = key;
+    // Always re-read: the Workshop keys can rotate between game versions.
+    const keys = await discoverStockKeys();
+    p.stockKeys = { unorouter: keys.unorouter, literouter: keys.literouter };
+    p.key = keys.unorouter || keys.literouter;
     const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
-    if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
+    if (p.key && !hadAnyKey && (S.cfg.providerId === "unorouter" || S.cfg.providerId === "literouter")) {
       S.cfg.providerId = "stock-workshop";
       if (S.chat) {
         S.chat.providerId = "stock-workshop";
@@ -1218,6 +1318,21 @@
 
   const baseUrl = (p) => String(p.base || "").replace(/\/+$/, "");
 
+  /* The stock profile mirrors the game's two routers: ids prefixed with "l:"
+   * go to LiteRouter with its own key, the rest to UnoRouter. The prefix is a
+   * stock-maker marker and is never sent to the API. */
+  function stockRoute(p, model) {
+    const m = String(model || "");
+    const keys = (p && p.stockKeys) || {};
+    if (p && p.stockKey && isLiteStockModel(m)) {
+      return { base: PROVIDER_PRESETS.literouter.base, key: keys.literouter || "", model: m.slice(2) };
+    }
+    if (p && p.stockKey) {
+      return { base: PROVIDER_PRESETS.unorouter.base, key: keys.unorouter || p.key || "", model: m };
+    }
+    return { base: baseUrl(p), key: p && p.key, model: m };
+  }
+
   function withQuery(url, p) {
     if (p.type !== "google") return url;
     return url + (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(p.key || "");
@@ -1503,7 +1618,8 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const model = String(p.model || "");
+    const route = stockRoute(p, p.model);
+    const model = route.model;
     const body = {
       model,
       messages: toOpenAIMessages(o.system, o.messages),
@@ -1520,14 +1636,14 @@
       body.tools = toolDefsOpenAI(o.tools);
       body.tool_choice = "auto";
     }
-    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|chutes/i.test(p.id)) {
+    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|literouter|chutes/i.test(p.id)) {
       body.reasoning = { effort: S.cfg.reasoningEffort || "medium" };
     }
     // No response_format: several free OpenAI-compatible endpoints reject it.
     // The planner/reviewer prompts already ask for JSON-only output.
 
     try {
-      const res = await fetch(baseUrl(p) + "/chat/completions", { method: "POST", headers: authHeaders(p), body: JSON.stringify(body), signal: ab.signal });
+      const res = await fetch(route.base + "/chat/completions", { method: "POST", headers: authHeaders({ ...p, key: route.key }), body: JSON.stringify(body), signal: ab.signal });
       if (!res.ok) throw await providerError(res, p);
       let text = "",
         reasoning = "",
@@ -1749,6 +1865,7 @@
   /* ------------------------------------------------------------ model list */
 
   async function fetchModels(p) {
+    if (p && p.stockKey) throw new Error("The Workshop stock list is managed by the game. Pick one of its models instead.");
     const ab = makeAbort(null);
     const h = authHeaders(p);
     try {
@@ -3064,10 +3181,15 @@
   function modelOptions() {
     const p = activeProvider();
     const own = (p && p.models ? p.models : []).filter(isChatModel);
-    const ids = p && p.stockKey ? STOCK_MODELS.slice() : [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
+    if (p && p.stockKey) {
+      const current = chatModel();
+      const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
+      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS_L.map(opt).join("") + "</optgroup>" +
+        '<optgroup label="UnoRouter">' + STOCK_MODELS_U.map(opt).join("") + "</optgroup>";
+    }
+    const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
-    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + placeholder + ids.map(opt).join("") + "</optgroup>";
     return placeholder + '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
   }
 
@@ -3563,8 +3685,10 @@
       '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
     ];
     if (stock) {
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop. Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>');
+      const keys = p.stockKeys || {};
+      const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
     } else {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
         '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
@@ -3577,8 +3701,9 @@
       "</div></details>",
     );
     if (stock) {
-      out.push('<label class="aipp-field"><span>Endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(p.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">The key and endpoint are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+      out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
+      out.push('<label class="aipp-field"><span>UnoRouter endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.unorouter.base) + '" disabled></label>');
+      out.push('<p class="aipp-hint">Both keys and endpoints are taken from the Workshop script. They cannot be edited or revealed here.</p>');
     } else {
       out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
       out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
@@ -3696,7 +3821,9 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stock = p.stockKey ? STOCK_MODELS.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockU = p.stockKey ? STOCK_MODELS_U.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockCount = stockL.length + stockU.length;
     const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
@@ -3705,20 +3832,23 @@
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and key come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and keys come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="apply-model">Use this model</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch from provider</button></div>',
       "</div>",
-      stock.length
-        ? '<div class="aipp-card"><b>Workshop stock models <span class="ibadge">built-in</span></b><p>From the game\'s original Make a mod list. Key and endpoint are managed by the Workshop.</p></div>' + stock.map((m) => row(m, "stock model · built-in key")).join("")
+      stockL.length
+        ? '<div class="aipp-card"><b>LiteRouter <span class="ibadge">default · built-in</span></b><p>The stock LiteRouter list. The <b>l:</b> prefix is stripped before the request.</p></div>' + stockL.map((m) => row(m, "LiteRouter · built-in key")).join("")
+        : "",
+      stockU.length
+        ? '<div class="aipp-card"><b>UnoRouter <span class="ibadge">built-in</span></b><p>The stock UnoRouter list, still available.</p></div>' + stockU.map((m) => row(m, "UnoRouter · built-in key")).join("")
         : "",
       own.length
         ? '<div class="aipp-card"><b>' + esc(providerLabel(p)) + ' models</b></div>' + own.map((m) => row(m, "cached from this provider")).join("")
         : "",
-      (stock.length || own.length) ? "" : '<div class="aipp-card"><p>No models here. Type one above or fetch the list.</p></div>',
+      (stockCount || own.length) ? "" : '<div class="aipp-card"><p>No models here. Type one above or fetch the list.</p></div>',
       '<div style="height:24px"></div>',
     ].join("");
     openScreen();
@@ -3985,7 +4115,8 @@
       },
       "use-stock-key": safe(async () => {
         const p = await ensureStockProfile();
-        if (!p || !p.key) return toast("Stock key", "Could not read the key from the Workshop script. Open the Workshop in the game first.", true);
+        const keys = (p && p.stockKeys) || {};
+        if (!p || !(keys.literouter || keys.unorouter)) return toast("Stock key", "Could not read the keys from the Workshop script. Open the Workshop in the game first.", true);
         S.cfg.providerId = p.id;
         if (S.chat) {
           S.chat.providerId = p.id;
@@ -3995,11 +4126,13 @@
         await saveConfig();
         if (S.chat) await saveChat(S.chat);
         renderChat();
-        toast("Workshop stock", "Using the Workshop's built-in key with its 15 models.");
+        toast("Workshop stock", "Using the Workshop's built-in keys and stock models.");
       }),
       "refresh-stock-key": safe(async () => {
         const p = await ensureStockProfile();
-        toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");
+        const keys = (p && p.stockKeys) || {};
+        const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
+        toast("Stock key", got.length ? "Loaded from the Workshop script: " + got.join(" + ") + "." : "Not found in the loaded Workshop script.");
         renderSettings();
       }),
       "add-provider": safe(async () => {
@@ -4418,9 +4551,17 @@
     defaultConfig,
     mergeConfig,
     discoverStockKey,
+    discoverStockKeys,
+    keyFromScript,
+    unscrambleKey,
+    stockRoute,
     ensureStockProfile,
     PROVIDER_PRESETS,
     STOCK_MODELS,
+    STOCK_MODELS_U,
+    STOCK_MODELS_L,
+    STOCK_DEFAULT_MODEL,
+    isLiteStockModel,
     addProviderProfile,
     removeProviderProfile,
     renameProviderProfile,
