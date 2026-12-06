@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.0.1
+# Release notes — AI Mod Maker+ v1.0.2
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,21 +6,24 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.0.1
+### AI Mod Maker+ v1.0.2
 
-A bug-fix release for the standalone AI mod builder. No breaking changes.
+Bug-fix release. No breaking changes. Reinstall `dist/ai-mod-maker-plus.js` after updating.
 
 **Highlights**
 
-- **Gemini works now.** Requests were rejected with `Unknown name "content"` because the
-  Google adapter used `contents[].content[]`. It now uses the correct `contents[].parts[]`.
+- **Gemini 3 tool calls work now.** Gemini returns a `thoughtSignature` value with each
+  function-call part and requires it back when the tool result is sent. The add-on now keeps
+  that signature through the tool loop instead of dropping it.
+- **Gemini requests are correct.** Google `contents[]` uses `parts[]` (the earlier
+  `Unknown name "content"` 400 is fixed).
 - **The composer no longer resets while the AI writes.** Focus and the draft survive the
-  whole stream.
-- **Reading older messages no longer yanks you to the bottom.** The chat follows the
-  stream only when you are already near the bottom.
-- **Syntax errors and high-severity findings trigger repair**, even if the reviewer says
+  stream.
+- **Reading older messages no longer yanks you to the bottom.** The chat follows the stream
+  only when you are near the bottom.
+- **Syntax errors and high-severity findings now trigger repair**, even if the reviewer says
   `pass`.
-- **Unchecking every MCP tool now blocks that server** instead of silently allowing all.
+- **Unchecking every MCP tool now blocks that server** instead of allowing all.
 - Added a **Browse models** button and filtered `gpt-image-*` models.
 
 **Install**
@@ -49,9 +52,10 @@ is an unofficial add-on.
 
 ## Workshop / listing update
 
-**v1.0.1 — bug fixes**
+**v1.0.2 — Gemini tool-call fix**
 
-- Fixed Gemini / Google AI requests being rejected.
+- Fixed Gemini 3 tool calls by preserving the required `thoughtSignature`.
+- Fixed Gemini `contents[].parts[]` payloads.
 - Composer keeps focus and drafts while the AI streams.
 - Chat scroll stays where you are reading.
 - Syntax errors now trigger repair.

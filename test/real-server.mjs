@@ -166,7 +166,7 @@ function geminiChunks(body) {
   if (text.includes("functionResponse")) {
     return { chunks: [{ candidates: [{ content: { parts: [{ text: "Gemini answer.\n```js\n" + FINAL_CODE + "\n```" }] } }] }] };
   }
-  return { chunks: [{ candidates: [{ content: { parts: [{ functionCall: { name: "game_api", args: { query: "state" } } }] } }] }] };
+  return { chunks: [{ candidates: [{ content: { parts: [{ functionCall: { name: "game_api", args: { query: "state" } }, thoughtSignature: "sig-test-123" }] } }] }] };
 }
 
 const TOOLS = [{
@@ -219,6 +219,17 @@ http.createServer(async (req, res) => {
         error: {
           code: 400,
           message: "Invalid JSON payload received. Unknown name \"content\" at 'contents[d]': Cannot find field.",
+        },
+      }, 400);
+    }
+    const missingSig = (body.contents || [])
+      .flatMap((c) => c.parts || [])
+      .find((p) => p && p.functionCall && !(p.thoughtSignature || p.thought_signature));
+    if (missingSig) {
+      return json(res, {
+        error: {
+          code: 400,
+          message: "Function call is missing a thought_signature in functionCall parts. This is required for tools to work correctly.",
         },
       }, 400);
     }

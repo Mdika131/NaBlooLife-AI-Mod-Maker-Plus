@@ -247,7 +247,12 @@
       } else if (m.role === "assistant") {
         const parts = [];
         if (m.content) parts.push({ text: String(m.content) });
-        for (const tc of m.toolCalls || []) parts.push({ functionCall: { name: tc.name, args: isObj(tc.args) ? tc.args : {} } });
+        for (const tc of m.toolCalls || []) {
+          const part = { functionCall: { name: tc.name, args: isObj(tc.args) ? tc.args : {} } };
+          // Gemini 3 requires the signature from the original functionCall part.
+          if (tc.thoughtSignature) part.thoughtSignature = tc.thoughtSignature;
+          parts.push(part);
+        }
         mergeParts(out, "model", parts);
       } else if (m.role === "tool") {
         const parts = [];
@@ -280,6 +285,7 @@
       id: c.id || uid("call"),
       name: c.name || "unknown_tool",
       args: parseToolArgs(c.args || ""),
+      ...(c.thoughtSignature ? { thoughtSignature: c.thoughtSignature } : {}),
     }));
   }
 
@@ -512,10 +518,12 @@
             if (o.onEvent) o.onEvent({ type: "text", delta: String(part.text) });
           } else if (part.functionCall) {
             const i = calls.size;
+            const sig = part.thoughtSignature || part.thought_signature || part.functionCall.thoughtSignature || part.functionCall.thought_signature || "";
             calls.set(i, {
               id: part.functionCall.id || uid("call"),
               name: part.functionCall.name || "unknown_tool",
               args: isObj(part.functionCall.args) ? part.functionCall.args : {},
+              ...(sig ? { thoughtSignature: sig } : {}),
             });
           }
         }

@@ -7,6 +7,18 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-06
+
+Bug-fix release for Gemini tool calls. No breaking changes.
+
+### Fixed
+
+- **Gemini 3 tool calls failed with** `Function call is missing a thought_signature in
+  functionCall parts`. The signature returned with a `functionCall` part is now captured and
+  echoed back in the assistant history for the tool result, as Gemini requires.
+- The real-condition mock now rejects function-call parts that omit the signature, so this
+  regression is covered by the test setup.
+
 ## [1.0.1] — 2026-12-06
 
 Bug-fix release. No breaking changes; reinstall `dist/ai-mod-maker-plus.js` to pick it up.
@@ -81,6 +93,7 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/releases/tag/v1.0.0

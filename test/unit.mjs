@@ -106,6 +106,9 @@ assert.equal(gm[1].role, "model");
 assert.ok(gm[1].parts[0].functionCall);
 assert.ok(gm[2].parts[0].functionResponse);
 
+const gsig = I.toGoogleMessages([{ role: "assistant", content: "", toolCalls: [{ id: "1", name: "t", args: {}, thoughtSignature: "sig-1" }] }]);
+assert.equal(gsig[0].parts[0].thoughtSignature, "sig-1", "Gemini thoughtSignature is preserved");
+
 api.state.cfg = I.defaultConfig();
 const prompt = I.buildSystemPrompt({ goal: "x" }, [{ name: "tool1", description: "d" }]);
 assert.ok(prompt.includes("x") && prompt.includes("tool1") && !prompt.includes("{{API}}"));
