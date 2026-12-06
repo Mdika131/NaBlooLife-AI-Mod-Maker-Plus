@@ -166,25 +166,35 @@
 
   /* ------------------------------------------------------------------ config */
 
+  /* The exact model list the stock workshop ships with. Kept separate so it is
+   * always available, even if the player renames or removes that provider. */
+  const STOCK_MODELS = [
+    "deepseek-v4.1-flash:free",
+    "gemini-3.6-flash:free",
+    "gemini-3.5-flash-lite:free",
+    "gemini-3.1-flash-lite:free",
+    "glm-4.5-flash:free",
+    "gpt-6:free",
+    "gemma-4-31b:free",
+    "gemma-4-26b:free",
+    "gemma-4-26b-a4b-it-chimerax:free",
+    "gemma-4-26b-a4b-it-darksoul:free",
+    "gemma-4-26b-a4b-it-luminous:free",
+    "gemma-4-26b-a4b-it-meromero:free",
+    "gemma-4-26b-a4b-it-moonlight:free",
+    "xing4.0-29b-a4b:free",
+    "allam-2-7b:free",
+  ];
+
   const PROVIDER_PRESETS = {
     unorouter: {
+      stock: true,
       name: "UnoRouter",
       type: "openai",
       base: "https://api.unorouter.com/v1",
       model: "deepseek-v4.1-flash:free",
       note: "The provider the stock Mod maker uses. Free models need :free in the model id.",
-      models: [
-        "deepseek-v4.1-flash:free",
-        "gemini-3.6-flash:free",
-        "gemini-3.5-flash-lite:free",
-        "gemini-3.1-flash-lite:free",
-        "glm-4.5-flash:free",
-        "gpt-6:free",
-        "gemma-4-31b:free",
-        "gemma-4-26b:free",
-        "xing4.0-29b-a4b:free",
-        "allam-2-7b:free",
-      ],
+      models: STOCK_MODELS.slice(),
     },
     openrouter: {
       name: "OpenRouter",
@@ -274,6 +284,9 @@
       providers[id] = {
         id,
         name: p.name,
+        label: p.name,
+        stock: !!p.stock,
+        custom: false,
         type: p.type,
         base: p.base,
         key: "",
@@ -318,7 +331,7 @@
     if (isObj(saved.providers)) {
       for (const [id, p] of Object.entries(saved.providers)) {
         if (!isObj(p)) continue;
-        out.providers[id] = { ...(out.providers[id] || { id, name: id, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
+        out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, stock: false, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
         if (!isObj(out.providers[id].headers)) out.providers[id].headers = {};
         if (!Array.isArray(out.providers[id].models)) out.providers[id].models = [];
       }
@@ -346,6 +359,58 @@
     return out;
   }
 
+  const providerLabel = (p) => (p && (p.label || p.name)) || "Provider";
+  const isStockModel = (m) => STOCK_MODELS.includes(String(m || ""));
+
+  /* Several profiles can share one preset: two OpenRouter keys, a work key
+   * and a personal key, or a local Ollama endpoint next to the stock one. */
+  function addProviderProfile(presetId, name) {
+    const base = PROVIDER_PRESETS[presetId] || PROVIDER_PRESETS.custom;
+    const id = uid("prov");
+    const count = Object.keys(S.cfg.providers).filter((k) => k === presetId || k.startsWith(presetId + "-")).length;
+    const label = String(name || "").trim() || (base.name + (count ? " " + (count + 1) : ""));
+    S.cfg.providers[id] = {
+      id,
+      name: label,
+      label,
+      stock: !!base.stock,
+      custom: true,
+      type: base.type,
+      base: base.base,
+      key: "",
+      model: base.model,
+      models: base.models.slice(),
+      headers: {},
+      note: base.note,
+    };
+    S.cfg.providerId = id;
+    if (S.chat) {
+      S.chat.providerId = id;
+      S.chat.model = base.model;
+    }
+    return S.cfg.providers[id];
+  }
+
+  function removeProviderProfile(id) {
+    const ids = Object.keys(S.cfg.providers);
+    if (ids.length <= 1 || !S.cfg.providers[id]) return false;
+    delete S.cfg.providers[id];
+    if (S.cfg.providerId === id) S.cfg.providerId = ids.find((x) => x !== id) || Object.keys(S.cfg.providers)[0];
+    if (S.chat && S.chat.providerId === id) {
+      S.chat.providerId = S.cfg.providerId;
+      S.chat.model = (S.cfg.providers[S.cfg.providerId] || {}).model || "";
+    }
+    return true;
+  }
+
+  function renameProviderProfile(id, name) {
+    const p = S.cfg.providers[id];
+    if (!p || !String(name || "").trim()) return false;
+    p.label = String(name).trim().slice(0, 40);
+    p.name = p.label;
+    return true;
+  }
+
   const S = {
     cfg: null,
     db: null,
@@ -361,7 +426,10 @@
     ui: {
       draftText: "",
       atts: [],
+      aiPanel: null,
+      aiWp: "",
       tab: "provider",
+      newPreset: "openrouter",
       modelSheet: false,
       mcpEdit: null,
       showKey: false,

@@ -227,6 +227,8 @@
     S.dbOk = !!S.db;
     if (!S.dbOk) console.warn("[aipp] IndexedDB unavailable; using localStorage fallback");
     await loadConfig();
+    S.ui.aiWp = lsGet("fl-ws-ai-wp") || "";
+    if (!IG_THEMES[S.cfg.theme]) S.cfg.theme = "dark";
     if (!S.cfg.migratedLegacy) {
       await migrateLegacy();
       S.cfg.migratedLegacy = true;

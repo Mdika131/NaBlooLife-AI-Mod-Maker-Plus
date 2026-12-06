@@ -10,7 +10,8 @@ menu row is added.
 
 | Feature | What it does |
 |---|---|
-| BYOK | 11 provider presets (UnoRouter, OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom). Keys stay on your device; no key is shipped. |
+| BYOK | 11 provider presets and unlimited provider profiles (two OpenRouter keys, a work and personal account, etc.). Keys stay on your device; no key is shipped. |
+| Stock models | All 15 models from the game's original maker stay in a separate, labelled "Stock models from the game" group and can be selected for any profile that uses an UnoRouter-compatible endpoint. |
 | Custom system prompt | Editable prompt with Balanced / Strict / UI-first / Minimal / Blank presets, your own saved presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}` variables. |
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans and reviews are shown as collapsible cards. |
 | MCP | Add Streamable HTTP MCP servers. Their tools become model tools; calls are logged and can require approval. Built-in local tools for API lookup, code checks and installed mods. |

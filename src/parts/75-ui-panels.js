@@ -3,10 +3,12 @@
    * ========================================================================*/
 
   function themeVarsInline() {
-    const t = THEMES[THEMES[S.cfg.theme] ? S.cfg.theme : "dark"];
-    return ["bg", "panel", "line", "tx", "mu", "acc", "ok", "warn", "err", "code", "soft"]
-      .map((k) => "--a-" + k + ":" + t[k])
-      .join(";");
+    const key = IG_THEMES[S.cfg.theme] ? S.cfg.theme : "dark";
+    const t = IG_THEMES[key];
+    return IG_VARS.map((v, i) => "--" + v + ":" + t[i + 1]).join(";") + ";" +
+      ["bg:" + t[1], "panel:" + t[10], "line:" + t[5], "tx:" + t[2], "mu:" + t[3], "acc:" + t[8], "ok:" + t[12], "warn:" + t[13], "err:#ff7183", "code:" + t[9], "soft:" + t[14]]
+        .map((x) => "--a-" + x)
+        .join(";");
   }
 
   function showModal({ title, body, buttons }) {
@@ -151,12 +153,20 @@
 
   function providerPanel() {
     const p = settingsProvider();
-    const opts = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(x.name || id) + "</option>").join("");
-    const datalist = (p.models || []).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
+    const opts = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : x.custom ? " · custom profile" : "")) + "</option>").join("");
+    const presetOpts = Object.entries(PROVIDER_PRESETS).map(([id, x]) => '<option value="' + esc(id) + '"' + (S.ui.newPreset === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("");
+    const datalist = [...new Set([...(p.models || []), ...STOCK_MODELS])].map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
     return [
       '<div class="aipp-card">',
-      '<label class="aipp-field"><span>Provider</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
-      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + "</p>",
+      '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
+      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>",
+      '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
+      '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>',
+      "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
+      '<label class="aipp-field"><span>Start from</span><select class="aipp-select" data-aipp-change="newPreset">' + presetOpts + "</select></label>" +
+      '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="add-provider">Add provider</button></div>' +
+      '<p class="aipp-hint">Each profile has its own key, model and base URL. Add two OpenRouter keys, or a work and personal account, then switch above.</p>' +
+      "</div></details>",
       '<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>',
       '<label class="aipp-field"><span>API key <span style="opacity:.7">(never sent anywhere except this provider)</span></span>',
       '<span style="display:flex;gap:6px"><input class="aipp-input" data-aipp-field="key" type="' + (S.ui.showKey ? "text" : "password") + '" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false">' +
@@ -253,7 +263,7 @@
       '<button type="button" class="aipp-btn danger" data-aipp-act="wipe">Erase everything</button></div>' +
       '<p class="aipp-hint">Storage: <span id="aippStorage">checking…</span></p></div>',
       '<div class="aipp-card"><b>Theme</b><select class="aipp-select" data-aipp-change="theme">' +
-      Object.entries(THEMES).map(([k, v]) => '<option value="' + k + '"' + (S.cfg.theme === k ? " selected" : "") + ">" + esc(k[0].toUpperCase() + k.slice(1)) + "</option>").join("") +
+      Object.entries(IG_THEMES).map(([k, v]) => '<option value="' + k + '"' + (themeName() === k ? " selected" : "") + ">" + esc(v[0]) + "</option>").join("") +
       "</select></div>",
       '<div class="aipp-card"><p>AI Mod Maker+ v' + VERSION + ". Unofficial add-on. It does not modify the Workshop.</p></div>",
     ].join("");
@@ -268,20 +278,30 @@
     setHead("PICK A MODEL");
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
-    const models = (p.models || []).filter((m) => !filter || String(m).toLowerCase().includes(filter));
+    const match = (m) => !filter || String(m).toLowerCase().includes(filter);
+    const stock = STOCK_MODELS.filter(match);
+    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m));
+    const row = (m, badge) =>
+      '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
+    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : "")) + "</option>").join("");
     const list = gameList();
     if (!list) return;
     list.innerHTML = [
+      '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + ". Stock models come from the game and stay available for every provider.</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="apply-model">Use this model</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch from provider</button></div>',
       "</div>",
-      '<div class="aipp-card"><b>' + esc(p.name) + "</b><p>" + (p.models || []).length + " cached model(s)." + "</p></div>",
-      (models.length
-        ? models.map((m) => '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b></div></div>").join("")
-        : '<div class="aipp-card"><p>No cached models. Type one above or fetch the list.</p></div>'),
+      stock.length
+        ? '<div class="aipp-card"><b>Stock models from the game <span class="ibadge">stock</span></b><p>The original Make a mod list. They need an UnoRouter-compatible key.</p></div>' + stock.map((m) => row(m, "stock model · from the game")).join("")
+        : "",
+      own.length
+        ? '<div class="aipp-card"><b>' + esc(providerLabel(p)) + ' models</b></div>' + own.map((m) => row(m, "cached from this provider")).join("")
+        : "",
+      (stock.length || own.length) ? "" : '<div class="aipp-card"><p>No models here. Type one above or fetch the list.</p></div>',
       '<div style="height:24px"></div>',
     ].join("");
     openScreen();
@@ -464,6 +484,49 @@
         await createChat();
         renderChat();
       }),
+      "new-chat": safe(async () => {
+        await createChat();
+        renderChat();
+      }),
+      "theme-panel": () => {
+        S.ui.aiPanel = S.ui.aiPanel === "theme" ? null : "theme";
+        renderChat();
+      },
+      "ig-emoji": () => {
+        S.ui.aiPanel = S.ui.aiPanel === "emoji" ? null : "emoji";
+        renderChat();
+      },
+      "ig-sticker": () => {
+        S.ui.aiPanel = S.ui.aiPanel === "sticker" ? null : "sticker";
+        renderChat();
+      },
+      aithm: () => {
+        const k = b.dataset.theme;
+        if (!IG_THEMES[k]) return;
+        S.cfg.theme = k;
+        lsSet("fl-ws-ai-theme", k);
+        S.ui.aiPanel = null;
+        saveConfigSoon();
+        renderChat();
+      },
+      aiwp: () => {
+        S.ui.aiWp = b.dataset.wp || "";
+        lsSet("fl-ws-ai-wp", S.ui.aiWp);
+        S.ui.aiPanel = null;
+        renderChat();
+      },
+      aiemo: () => {
+        S.ui.draftText = (S.ui.draftText || "") + b.textContent.trim();
+        const inp = $("aippIn");
+        if (inp) inp.value = S.ui.draftText;
+      },
+      aistk: () => {
+        if (S.run) return;
+        const c = b.dataset.code;
+        sfx("choice");
+        S.ui.aiPanel = null;
+        sendMessage("", [{ k: "sticker", code: c, text: String.fromCodePoint(...c.split("-").map((h) => parseInt(h, 16))) }]).catch((e) => setStatus(String((e && e.message) || e)));
+      },
       "open-chat": safe(async () => {
         const c = await getChat(id);
         if (!c) return toast("Chat", "That chat is gone.");
@@ -493,6 +556,32 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
+      "add-provider": safe(async () => {
+        const preset = S.ui.newPreset || "openrouter";
+        const name = typeof prompt === "function" ? prompt("Name for the new provider:", PROVIDER_PRESETS[preset].name) : "";
+        if (name === null) return;
+        addProviderProfile(preset, name);
+        await saveConfig();
+        if (S.chat) await saveChat(S.chat);
+        toast("Provider added", providerLabel(settingsProvider()) + " is now active.");
+        renderSettings();
+      }),
+      "rename-provider": safe(async () => {
+        const p = settingsProvider();
+        const name = typeof prompt === "function" ? prompt("Provider name:", providerLabel(p)) : "";
+        if (!name || !renameProviderProfile(p.id, name)) return;
+        await saveConfig();
+        renderSettings();
+      }),
+      "remove-provider": safe(async () => {
+        const p = settingsProvider();
+        if (Object.keys(S.cfg.providers).length <= 1) return toast("Provider", "Keep at least one provider.");
+        if (!(await confirmModal("Remove provider", "<p>Remove " + esc(providerLabel(p)) + " and its key?</p>"))) return;
+        removeProviderProfile(p.id);
+        await saveConfig();
+        if (S.chat) await saveChat(S.chat);
+        renderSettings();
+      }),
       "reset-prompt": () => {
         const p = presetById(S.cfg.systemPromptPreset);
         S.cfg.systemPrompt = p.text;
@@ -672,6 +761,10 @@
     if (!t) return;
     if (t.dataset.aippChange) {
       const what = t.dataset.aippChange;
+      if (what === "chatModel") {
+        safe(() => applyModel(t.value))();
+        return;
+      }
       if (what === "provider") {
         const p = providerById(t.value);
         if (!p) return;
@@ -689,6 +782,8 @@
         S.cfg.systemPrompt = p.text || "";
         saveConfigSoon();
         renderSettings();
+      } else if (what === "newPreset") {
+        S.ui.newPreset = t.value;
       } else if (what === "effort") {
         S.cfg.reasoningEffort = t.value;
         saveConfigSoon();

@@ -46,6 +46,12 @@
     defaultConfig,
     mergeConfig,
     PROVIDER_PRESETS,
+    STOCK_MODELS,
+    addProviderProfile,
+    removeProviderProfile,
+    renameProviderProfile,
+    providerLabel,
+    isStockModel,
     PROMPT_PRESETS,
     open: openPlus,
   });
