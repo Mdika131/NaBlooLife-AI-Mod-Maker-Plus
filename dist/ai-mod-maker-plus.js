@@ -193,8 +193,8 @@
       type: "openai",
       base: "https://api.unorouter.com/v1",
       model: "deepseek-v4.1-flash:free",
-      note: "The provider the stock Mod maker uses. Free models need :free in the model id.",
-      models: STOCK_MODELS.slice(),
+      note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      models: [],
     },
     openrouter: {
       name: "OpenRouter",
@@ -377,6 +377,11 @@
   const providerLabel = (p) => (p && (p.label || p.name)) || "Provider";
   const isStockModel = (m) => STOCK_MODELS.includes(String(m || ""));
 
+  /* Chat-only. Vision / image-to-text models stay available; pure image
+   * generators are filtered out of every model list. */
+  const IMAGE_GEN_RE = /(dall[-_]?e|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
+  const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
+
   /* Several profiles can share one preset: two OpenRouter keys, a work key
    * and a personal key, or a local Ollama endpoint next to the stock one. */
   function addProviderProfile(presetId, name) {
@@ -408,7 +413,8 @@
 
   function removeProviderProfile(id) {
     const ids = Object.keys(S.cfg.providers);
-    if (ids.length <= 1 || !S.cfg.providers[id]) return false;
+    if (!S.cfg.providers[id] || S.cfg.providers[id].stockKey) return false;
+    if (ids.length <= 1) return false;
     delete S.cfg.providers[id];
     if (S.cfg.providerId === id) S.cfg.providerId = ids.find((x) => x !== id) || Object.keys(S.cfg.providers)[0];
     if (S.chat && S.chat.providerId === id) {
@@ -420,7 +426,7 @@
 
   function renameProviderProfile(id, name) {
     const p = S.cfg.providers[id];
-    if (!p || !String(name || "").trim()) return false;
+    if (!p || p.stockKey || !String(name || "").trim()) return false;
     p.label = String(name).trim().slice(0, 40);
     p.name = p.label;
     return true;
@@ -575,10 +581,12 @@
     }
   }
 
-  function stripSecrets(c) {
+  function stripSecrets(c, keepUserKeys) {
     const copy = deepClone(c);
-    for (const p of Object.values(copy.providers || {})) p.key = "";
-    for (const s of copy.mcpServers || []) s.token = "";
+    for (const p of Object.values(copy.providers || {})) {
+      if (p.stockKey || !keepUserKeys) p.key = "";
+    }
+    for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
     return copy;
   }
 
@@ -586,6 +594,13 @@
     let saved = await dbGet("kv", "config");
     if (!saved) saved = safeJson(lsGet(LS_CONFIG), null);
     S.cfg = mergeConfig(saved);
+    const stockProfile = S.cfg.providers["stock-workshop"];
+    if (stockProfile) {
+      stockProfile.stockKey = true;
+      stockProfile.key = "";
+      stockProfile.base = PROVIDER_PRESETS.unorouter.base;
+      stockProfile.models = STOCK_MODELS.slice();
+    }
     // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
     // as a starting point; its key is not copied.
     if (!saved) {
@@ -603,7 +618,7 @@
   let saveConfigTimer = 0;
   async function saveConfig() {
     clearTimeout(saveConfigTimer);
-    const data = S.cfg.rememberKeys ? S.cfg : stripSecrets(S.cfg);
+    const data = stripSecrets(S.cfg, S.cfg.rememberKeys);
     if (S.dbOk) await dbPut("kv", data, "config");
     else lsSet(LS_CONFIG, JSON.stringify(data));
   }
@@ -856,7 +871,7 @@
   }
 
   async function exportData(includeKeys) {
-    const config = includeKeys ? deepClone(S.cfg) : stripSecrets(S.cfg);
+    const config = stripSecrets(S.cfg, includeKeys);
     const chats = S.dbOk ? (await dbAll("chats")) || [] : fallbackChats();
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }
@@ -1729,7 +1744,7 @@
         .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
         .map((m) => String(m.name || "").replace(/^models\//, ""))
         .filter(Boolean);
-      ids = [...new Set(ids.map(String))].sort((a, b) => a.localeCompare(b));
+      ids = [...new Set(ids.map(String))].filter(isChatModel).sort((a, b) => a.localeCompare(b));
       p.models = ids;
       saveConfigSoon();
       return ids;
@@ -2589,7 +2604,13 @@
   const pal = () => IG_THEMES[themeName()];
   const igVars = () => IG_VARS.map((v, i) => "--" + v + ":" + pal()[i + 1]).join(";");
   const igLight = () => themeName() === "light" || themeName() === "pink";
-  const wallpaperList = () => (window.FL_WALLPAPERS && typeof FL_WALLPAPERS.list === "function" ? FL_WALLPAPERS.list() : []);
+  const wallpaperList = () => {
+    const w = window.FL_WALLPAPERS;
+    if (!w) return [];
+    if (Array.isArray(w.list)) return w.list;
+    if (typeof w.list === "function") return w.list();
+    return [];
+  };
   const wallpaperSrc = (id) => {
     const w = wallpaperList().find((x) => x.id === id);
     return w && w.src ? w.src : "";
@@ -2656,7 +2677,15 @@
     const st = document.createElement("style");
     st.id = "aippExtraCss";
     st.textContent = [
-      ".s-list.aipp{background:var(--bg);color:var(--tx);padding:0;overflow-x:hidden}",
+      ".s-list.aipp{background:var(--bg);color:var(--tx);padding:0;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--ln2) transparent;scrollbar-gutter:stable}",
+      ".s-list.aipp::-webkit-scrollbar{width:7px;height:7px}",
+      ".s-list.aipp::-webkit-scrollbar-track{background:transparent}",
+      ".s-list.aipp::-webkit-scrollbar-thumb{background:var(--ln2);border-radius:999px;border:2px solid var(--bg);background-clip:padding-box}",
+      ".s-list.aipp::-webkit-scrollbar-thumb:hover{background:var(--acc);border-color:var(--bg)}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar,.s-list.aipp .aipp-area::-webkit-scrollbar,.s-list.aipp .ig-panel::-webkit-scrollbar{width:6px;height:6px}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar-track,.s-list.aipp .aipp-area::-webkit-scrollbar-track,.s-list.aipp .ig-panel::-webkit-scrollbar-track{background:transparent}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar-thumb,.s-list.aipp .aipp-area::-webkit-scrollbar-thumb,.s-list.aipp .ig-panel::-webkit-scrollbar-thumb{background:var(--ln2);border-radius:999px}",
+      ".s-list.aipp .ig-code,.s-list.aipp .aipp-area,.s-list.aipp .ig-panel{scrollbar-width:thin;scrollbar-color:var(--ln2) transparent}",
       ".aipp-card{margin:10px;padding:12px;border:1px solid var(--ln2);border-radius:14px;background:var(--pan)}",
       ".aipp-card b{display:block;margin-bottom:6px;font-size:15px}",
       ".aipp-card p{margin:0 0 8px;color:var(--mu);font-size:13px;line-height:1.45}",
@@ -2800,12 +2829,11 @@
 
   function modelOptions() {
     const p = activeProvider();
-    const ids = [...new Set([...(p && p.models ? p.models : []), ...STOCK_MODELS, chatModel()].filter(Boolean))];
+    const own = (p && p.models ? p.models : []).filter(isChatModel);
+    const ids = p && p.stockKey ? STOCK_MODELS.slice() : [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
-    const stock = ids.filter(isStockModel);
-    const own = ids.filter((m) => !isStockModel(m));
-    return '<optgroup label="Stock models from the game">' + stock.map(opt).join("") + "</optgroup>" +
-      (own.length ? '<optgroup label="' + esc(providerLabel(p)) + '">' + own.map(opt).join("") + "</optgroup>" : "");
+    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + ids.map(opt).join("") + "</optgroup>";
+    return '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
   }
 
   const svgIcon = (paths) =>
@@ -2816,6 +2844,7 @@
     sticker: svgIcon('<path d="M20.5 12.5V9a5.5 5.5 0 0 0-5.5-5.5H9A5.5 5.5 0 0 0 3.5 9v6A5.5 5.5 0 0 0 9 20.5h3.5z"/><path d="M20.5 12.5A8 8 0 0 0 12.5 20.5"/>'),
     clip: svgIcon('<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8"/>'),
     theme: svgIcon('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-1-1.6-1-2.7 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4C21 6.8 17 3 12 3z"/>'),
+    gear: svgIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-4v-.1A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.9.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.1A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1H21v4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     send: svgIcon('<path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/>'),
   };
 
@@ -2830,7 +2859,8 @@
       servers ? '<button type="button" class="ipal" data-aipp-act="settings" data-tab="tools">MCP ' + servers + "</button>" : "",
       (S.chat && S.chat.messages.length) ? '<button type="button" class="ipal" data-aipp-act="new-chat">New chat</button>' : "",
       '<button type="button" class="ipal" data-aipp-act="chats">Chats</button>',
-      '<button type="button" class="pal" data-aipp-act="settings" title="Settings">' + IG_ICON.theme + "</button>",
+      '<button type="button" class="pal" data-aipp-act="theme-panel" title="Theme / wallpaper">' + IG_ICON.theme + "</button>",
+      '<button type="button" class="pal" data-aipp-act="settings" title="Settings">' + IG_ICON.gear + "</button>",
       "</div>",
     ].join("");
   }
@@ -2986,7 +3016,7 @@
     return [
       '<div class="ig-bar" style="' + igVars() + '"' + bg + ">",
       atts.length ? '<div class="ig-chips">' + atts.map(attChip).join("") + "</div>" : "",
-      '<div class="ig-chips"><button type="button" class="ig-chip quick" data-aipp-act="theme-panel">Theme / wallpaper</button>' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
+      '<div class="ig-chips">' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
       composerPanelHtml(),
       '<div class="ig-pill">',
       '<button type="button" data-aipp-act="ig-emoji" aria-label="Emoji">' + IG_ICON.smile + "</button>",
@@ -3229,35 +3259,51 @@
 
   function providerPanel() {
     const p = settingsProvider();
-    const opts = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : x.custom ? " · custom profile" : "")) + "</option>").join("");
+    const stock = !!p.stockKey;
+    const opts = Object.entries(S.cfg.providers).map(([id, x]) => {
+      const label = x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x) + (x.custom ? " · custom profile" : "");
+      return '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(label) + "</option>";
+    }).join("");
     const presetOpts = Object.entries(PROVIDER_PRESETS).map(([id, x]) => '<option value="' + esc(id) + '"' + (S.ui.newPreset === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("");
-    const datalist = [...new Set([...(p.models || []), ...STOCK_MODELS])].map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
-    return [
+    const datalist = [...new Set(p.stockKey ? STOCK_MODELS : (p.models || []))].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
+    const out = [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
-      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>" +
-      (p.stockKey ? '<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop." : "Not found — open the Workshop in the game, then reopen this screen.") + "</p>" +
-        '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>' : ""),
-      '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
-      '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>',
+      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
+    ];
+    if (stock) {
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop. Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>');
+    } else {
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
+        '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
+    }
+    out.push(
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
       '<label class="aipp-field"><span>Start from</span><select class="aipp-select" data-aipp-change="newPreset">' + presetOpts + "</select></label>" +
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="add-provider">Add provider</button></div>' +
-      '<p class="aipp-hint">Each profile has its own key, model and base URL. Add two OpenRouter keys, or a work and personal account, then switch above.</p>' +
+      '<p class="aipp-hint">Each profile has its own key, model and endpoint. The Workshop stock profile stays separate and read-only.</p>' +
       "</div></details>",
-      '<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>',
-      '<label class="aipp-field"><span>API key <span style="opacity:.7">(never sent anywhere except this provider)</span></span>',
-      '<span style="display:flex;gap:6px"><input class="aipp-input" data-aipp-field="key" type="' + (S.ui.showKey ? "text" : "password") + '" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false">' +
-      '<button type="button" class="aipp-btn" data-aipp-act="toggle-key">' + (S.ui.showKey ? "Hide" : "Show") + "</button></span></label>",
-      '<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>',
-      '<datalist id="aippModels">' + datalist + "</datalist>",
-      '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>',
-      "<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
-      '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
-      '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>',
-      '<p class="aipp-hint">Type: ' + esc(p.type) + ". Keys are stored in IndexedDB, not encrypted. Use a key you can revoke." + "</p>",
-      "</div>",
-    ].join("");
+    );
+    if (stock) {
+      out.push('<label class="aipp-field"><span>Endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(p.base) + '" disabled></label>');
+      out.push('<p class="aipp-hint">The key and endpoint are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+    } else {
+      out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
+      out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
+        '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
+    }
+    out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
+    out.push('<datalist id="aippModels">' + datalist + "</datalist>");
+    if (!stock) {
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
+      out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
+        '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
+        '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
+      out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
+    }
+    out.push("</div>");
+    return out.join("");
   }
 
   function promptPanel() {
@@ -3357,16 +3403,16 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stock = STOCK_MODELS.filter(match);
-    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m));
+    const stock = p.stockKey ? STOCK_MODELS.filter((m) => match(m) && isChatModel(m)) : [];
+    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
-    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : "")) + "</option>").join("");
+    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x)) + "</option>").join("");
     const list = gameList();
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + ". Stock models come from the game and stay available for every provider.</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and key come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
@@ -3374,7 +3420,7 @@
       '<button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch from provider</button></div>',
       "</div>",
       stock.length
-        ? '<div class="aipp-card"><b>Stock models from the game <span class="ibadge">stock</span></b><p>The original Make a mod list. They need an UnoRouter-compatible key.</p></div>' + stock.map((m) => row(m, "stock model · from the game")).join("")
+        ? '<div class="aipp-card"><b>Workshop stock models <span class="ibadge">built-in</span></b><p>From the game\'s original Make a mod list. Key and endpoint are managed by the Workshop.</p></div>' + stock.map((m) => row(m, "stock model · built-in key")).join("")
         : "",
       own.length
         ? '<div class="aipp-card"><b>' + esc(providerLabel(p)) + ' models</b></div>' + own.map((m) => row(m, "cached from this provider")).join("")
@@ -4072,6 +4118,8 @@
     renameProviderProfile,
     providerLabel,
     isStockModel,
+    isChatModel,
+    IMAGE_GEN_RE,
     PROMPT_PRESETS,
     open: openPlus,
   });

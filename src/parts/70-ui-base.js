@@ -27,7 +27,13 @@
   const pal = () => IG_THEMES[themeName()];
   const igVars = () => IG_VARS.map((v, i) => "--" + v + ":" + pal()[i + 1]).join(";");
   const igLight = () => themeName() === "light" || themeName() === "pink";
-  const wallpaperList = () => (window.FL_WALLPAPERS && typeof FL_WALLPAPERS.list === "function" ? FL_WALLPAPERS.list() : []);
+  const wallpaperList = () => {
+    const w = window.FL_WALLPAPERS;
+    if (!w) return [];
+    if (Array.isArray(w.list)) return w.list;
+    if (typeof w.list === "function") return w.list();
+    return [];
+  };
   const wallpaperSrc = (id) => {
     const w = wallpaperList().find((x) => x.id === id);
     return w && w.src ? w.src : "";
@@ -94,7 +100,15 @@
     const st = document.createElement("style");
     st.id = "aippExtraCss";
     st.textContent = [
-      ".s-list.aipp{background:var(--bg);color:var(--tx);padding:0;overflow-x:hidden}",
+      ".s-list.aipp{background:var(--bg);color:var(--tx);padding:0;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--ln2) transparent;scrollbar-gutter:stable}",
+      ".s-list.aipp::-webkit-scrollbar{width:7px;height:7px}",
+      ".s-list.aipp::-webkit-scrollbar-track{background:transparent}",
+      ".s-list.aipp::-webkit-scrollbar-thumb{background:var(--ln2);border-radius:999px;border:2px solid var(--bg);background-clip:padding-box}",
+      ".s-list.aipp::-webkit-scrollbar-thumb:hover{background:var(--acc);border-color:var(--bg)}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar,.s-list.aipp .aipp-area::-webkit-scrollbar,.s-list.aipp .ig-panel::-webkit-scrollbar{width:6px;height:6px}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar-track,.s-list.aipp .aipp-area::-webkit-scrollbar-track,.s-list.aipp .ig-panel::-webkit-scrollbar-track{background:transparent}",
+      ".s-list.aipp .ig-code::-webkit-scrollbar-thumb,.s-list.aipp .aipp-area::-webkit-scrollbar-thumb,.s-list.aipp .ig-panel::-webkit-scrollbar-thumb{background:var(--ln2);border-radius:999px}",
+      ".s-list.aipp .ig-code,.s-list.aipp .aipp-area,.s-list.aipp .ig-panel{scrollbar-width:thin;scrollbar-color:var(--ln2) transparent}",
       ".aipp-card{margin:10px;padding:12px;border:1px solid var(--ln2);border-radius:14px;background:var(--pan)}",
       ".aipp-card b{display:block;margin-bottom:6px;font-size:15px}",
       ".aipp-card p{margin:0 0 8px;color:var(--mu);font-size:13px;line-height:1.45}",
@@ -238,12 +252,11 @@
 
   function modelOptions() {
     const p = activeProvider();
-    const ids = [...new Set([...(p && p.models ? p.models : []), ...STOCK_MODELS, chatModel()].filter(Boolean))];
+    const own = (p && p.models ? p.models : []).filter(isChatModel);
+    const ids = p && p.stockKey ? STOCK_MODELS.slice() : [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
-    const stock = ids.filter(isStockModel);
-    const own = ids.filter((m) => !isStockModel(m));
-    return '<optgroup label="Stock models from the game">' + stock.map(opt).join("") + "</optgroup>" +
-      (own.length ? '<optgroup label="' + esc(providerLabel(p)) + '">' + own.map(opt).join("") + "</optgroup>" : "");
+    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + ids.map(opt).join("") + "</optgroup>";
+    return '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
   }
 
   const svgIcon = (paths) =>
@@ -254,6 +267,7 @@
     sticker: svgIcon('<path d="M20.5 12.5V9a5.5 5.5 0 0 0-5.5-5.5H9A5.5 5.5 0 0 0 3.5 9v6A5.5 5.5 0 0 0 9 20.5h3.5z"/><path d="M20.5 12.5A8 8 0 0 0 12.5 20.5"/>'),
     clip: svgIcon('<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8"/>'),
     theme: svgIcon('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-1-1.6-1-2.7 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4C21 6.8 17 3 12 3z"/>'),
+    gear: svgIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-4v-.1A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.9.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.1A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1H21v4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     send: svgIcon('<path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/>'),
   };
 
@@ -268,7 +282,8 @@
       servers ? '<button type="button" class="ipal" data-aipp-act="settings" data-tab="tools">MCP ' + servers + "</button>" : "",
       (S.chat && S.chat.messages.length) ? '<button type="button" class="ipal" data-aipp-act="new-chat">New chat</button>' : "",
       '<button type="button" class="ipal" data-aipp-act="chats">Chats</button>',
-      '<button type="button" class="pal" data-aipp-act="settings" title="Settings">' + IG_ICON.theme + "</button>",
+      '<button type="button" class="pal" data-aipp-act="theme-panel" title="Theme / wallpaper">' + IG_ICON.theme + "</button>",
+      '<button type="button" class="pal" data-aipp-act="settings" title="Settings">' + IG_ICON.gear + "</button>",
       "</div>",
     ].join("");
   }
@@ -424,7 +439,7 @@
     return [
       '<div class="ig-bar" style="' + igVars() + '"' + bg + ">",
       atts.length ? '<div class="ig-chips">' + atts.map(attChip).join("") + "</div>" : "",
-      '<div class="ig-chips"><button type="button" class="ig-chip quick" data-aipp-act="theme-panel">Theme / wallpaper</button>' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
+      '<div class="ig-chips">' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
       composerPanelHtml(),
       '<div class="ig-pill">',
       '<button type="button" data-aipp-act="ig-emoji" aria-label="Emoji">' + IG_ICON.smile + "</button>",

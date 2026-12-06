@@ -54,6 +54,8 @@
     renameProviderProfile,
     providerLabel,
     isStockModel,
+    isChatModel,
+    IMAGE_GEN_RE,
     PROMPT_PRESETS,
     open: openPlus,
   });

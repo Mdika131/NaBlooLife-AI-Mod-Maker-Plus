@@ -193,8 +193,8 @@
       type: "openai",
       base: "https://api.unorouter.com/v1",
       model: "deepseek-v4.1-flash:free",
-      note: "The provider the stock Mod maker uses. Free models need :free in the model id.",
-      models: STOCK_MODELS.slice(),
+      note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      models: [],
     },
     openrouter: {
       name: "OpenRouter",
@@ -377,6 +377,11 @@
   const providerLabel = (p) => (p && (p.label || p.name)) || "Provider";
   const isStockModel = (m) => STOCK_MODELS.includes(String(m || ""));
 
+  /* Chat-only. Vision / image-to-text models stay available; pure image
+   * generators are filtered out of every model list. */
+  const IMAGE_GEN_RE = /(dall[-_]?e|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
+  const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
+
   /* Several profiles can share one preset: two OpenRouter keys, a work key
    * and a personal key, or a local Ollama endpoint next to the stock one. */
   function addProviderProfile(presetId, name) {
@@ -408,7 +413,8 @@
 
   function removeProviderProfile(id) {
     const ids = Object.keys(S.cfg.providers);
-    if (ids.length <= 1 || !S.cfg.providers[id]) return false;
+    if (!S.cfg.providers[id] || S.cfg.providers[id].stockKey) return false;
+    if (ids.length <= 1) return false;
     delete S.cfg.providers[id];
     if (S.cfg.providerId === id) S.cfg.providerId = ids.find((x) => x !== id) || Object.keys(S.cfg.providers)[0];
     if (S.chat && S.chat.providerId === id) {
@@ -420,7 +426,7 @@
 
   function renameProviderProfile(id, name) {
     const p = S.cfg.providers[id];
-    if (!p || !String(name || "").trim()) return false;
+    if (!p || p.stockKey || !String(name || "").trim()) return false;
     p.label = String(name).trim().slice(0, 40);
     p.name = p.label;
     return true;

@@ -153,35 +153,51 @@
 
   function providerPanel() {
     const p = settingsProvider();
-    const opts = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : x.custom ? " · custom profile" : "")) + "</option>").join("");
+    const stock = !!p.stockKey;
+    const opts = Object.entries(S.cfg.providers).map(([id, x]) => {
+      const label = x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x) + (x.custom ? " · custom profile" : "");
+      return '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(label) + "</option>";
+    }).join("");
     const presetOpts = Object.entries(PROVIDER_PRESETS).map(([id, x]) => '<option value="' + esc(id) + '"' + (S.ui.newPreset === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("");
-    const datalist = [...new Set([...(p.models || []), ...STOCK_MODELS])].map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
-    return [
+    const datalist = [...new Set(p.stockKey ? STOCK_MODELS : (p.models || []))].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
+    const out = [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
-      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>" +
-      (p.stockKey ? '<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop." : "Not found — open the Workshop in the game, then reopen this screen.") + "</p>" +
-        '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>' : ""),
-      '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
-      '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>',
+      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
+    ];
+    if (stock) {
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop. Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>');
+    } else {
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
+        '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
+    }
+    out.push(
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
       '<label class="aipp-field"><span>Start from</span><select class="aipp-select" data-aipp-change="newPreset">' + presetOpts + "</select></label>" +
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="add-provider">Add provider</button></div>' +
-      '<p class="aipp-hint">Each profile has its own key, model and base URL. Add two OpenRouter keys, or a work and personal account, then switch above.</p>' +
+      '<p class="aipp-hint">Each profile has its own key, model and endpoint. The Workshop stock profile stays separate and read-only.</p>' +
       "</div></details>",
-      '<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>',
-      '<label class="aipp-field"><span>API key <span style="opacity:.7">(never sent anywhere except this provider)</span></span>',
-      '<span style="display:flex;gap:6px"><input class="aipp-input" data-aipp-field="key" type="' + (S.ui.showKey ? "text" : "password") + '" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false">' +
-      '<button type="button" class="aipp-btn" data-aipp-act="toggle-key">' + (S.ui.showKey ? "Hide" : "Show") + "</button></span></label>",
-      '<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>',
-      '<datalist id="aippModels">' + datalist + "</datalist>",
-      '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>',
-      "<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
-      '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
-      '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>',
-      '<p class="aipp-hint">Type: ' + esc(p.type) + ". Keys are stored in IndexedDB, not encrypted. Use a key you can revoke." + "</p>",
-      "</div>",
-    ].join("");
+    );
+    if (stock) {
+      out.push('<label class="aipp-field"><span>Endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(p.base) + '" disabled></label>');
+      out.push('<p class="aipp-hint">The key and endpoint are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+    } else {
+      out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
+      out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
+        '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
+    }
+    out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
+    out.push('<datalist id="aippModels">' + datalist + "</datalist>");
+    if (!stock) {
+      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
+      out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
+        '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
+        '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
+      out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
+    }
+    out.push("</div>");
+    return out.join("");
   }
 
   function promptPanel() {
@@ -281,16 +297,16 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stock = STOCK_MODELS.filter(match);
-    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m));
+    const stock = p.stockKey ? STOCK_MODELS.filter((m) => match(m) && isChatModel(m)) : [];
+    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
-    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x) + (x.stock ? " · stock models" : "")) + "</option>").join("");
+    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x)) + "</option>").join("");
     const list = gameList();
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + ". Stock models come from the game and stay available for every provider.</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and key come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
@@ -298,7 +314,7 @@
       '<button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch from provider</button></div>',
       "</div>",
       stock.length
-        ? '<div class="aipp-card"><b>Stock models from the game <span class="ibadge">stock</span></b><p>The original Make a mod list. They need an UnoRouter-compatible key.</p></div>' + stock.map((m) => row(m, "stock model · from the game")).join("")
+        ? '<div class="aipp-card"><b>Workshop stock models <span class="ibadge">built-in</span></b><p>From the game\'s original Make a mod list. Key and endpoint are managed by the Workshop.</p></div>' + stock.map((m) => row(m, "stock model · built-in key")).join("")
         : "",
       own.length
         ? '<div class="aipp-card"><b>' + esc(providerLabel(p)) + ' models</b></div>' + own.map((m) => row(m, "cached from this provider")).join("")

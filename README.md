@@ -12,10 +12,11 @@ menu row is added.
 |---|---|
 | BYOK | 11 provider presets and unlimited provider profiles (two OpenRouter keys, a work and personal account, etc.). Keys stay on your device; no key is shipped. |
 | Stock models | All 15 models from the game's original maker stay in a separate, labelled "Stock models from the game" group. A **Workshop stock** profile reads the key from the loaded `workshop.js` at runtime, so those models work with no BYOK setup. The key is never copied into this repo. |
+| Chat-only models | Image generators are filtered out of every model list; vision / image-to-text chat models and image attachments still work. |
 | Custom system prompt | Editable prompt with Balanced / Strict / UI-first / Minimal / Blank presets, your own saved presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}` variables. |
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans and reviews are shown as collapsible cards. |
 | MCP | Add Streamable HTTP MCP servers. Their tools become model tools; calls are logged and can require approval. Built-in local tools for API lookup, code checks and installed mods. |
-| Streaming | Live answers with a Stop button; works with OpenAI-compatible, Anthropic and Gemini endpoints. |
+| Streaming | Live answers with a Stop button; works with OpenAI-compatible, Anthropic and Gemini endpoints. Scrollbars follow the active stock theme. |
 | Chat history | Multiple conversations in IndexedDB, auto-titles, search, export/import, and one-time import of the stock maker's old chat. |
 | Code actions | Install, copy, download, "Improve this", static validation, before/after diff after a repair. |
 | Provider-native reasoning | Optional OpenRouter reasoning, Anthropic thinking, Gemini thinking, shown in a "Thinking" card. |
@@ -29,6 +30,18 @@ menu row is added.
 
 The Workshop itself must already be installed — this add-on uses
 `FL_WORKSHOP` and `FL_MODS_USER` from the game.
+
+## Providers and the stock key
+
+- **Workshop stock models** is a separate, read-only profile. Its endpoint and key come from the
+  loaded `scripts/tools/workshop.js` at runtime; neither can be edited or revealed in the UI, and
+  the key is never written to IndexedDB or exports. If the active profile has no key, sending falls
+  back to this profile.
+- **UnoRouter** (and every other preset) is a normal BYOK profile. Its key, endpoint and model list
+  are yours and are separate from the Workshop stock profile. Only the models cached for that
+  profile are listed.
+- Image generators (`dall-e`, `flux`, `stable-diffusion`, etc.) are filtered out everywhere.
+  Vision / image-to-text chat models stay available, and image attachments still work.
 
 ## Keys and safety
 

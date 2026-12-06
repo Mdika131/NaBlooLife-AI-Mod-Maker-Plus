@@ -63,10 +63,12 @@
     }
   }
 
-  function stripSecrets(c) {
+  function stripSecrets(c, keepUserKeys) {
     const copy = deepClone(c);
-    for (const p of Object.values(copy.providers || {})) p.key = "";
-    for (const s of copy.mcpServers || []) s.token = "";
+    for (const p of Object.values(copy.providers || {})) {
+      if (p.stockKey || !keepUserKeys) p.key = "";
+    }
+    for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
     return copy;
   }
 
@@ -74,6 +76,13 @@
     let saved = await dbGet("kv", "config");
     if (!saved) saved = safeJson(lsGet(LS_CONFIG), null);
     S.cfg = mergeConfig(saved);
+    const stockProfile = S.cfg.providers["stock-workshop"];
+    if (stockProfile) {
+      stockProfile.stockKey = true;
+      stockProfile.key = "";
+      stockProfile.base = PROVIDER_PRESETS.unorouter.base;
+      stockProfile.models = STOCK_MODELS.slice();
+    }
     // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
     // as a starting point; its key is not copied.
     if (!saved) {
@@ -91,7 +100,7 @@
   let saveConfigTimer = 0;
   async function saveConfig() {
     clearTimeout(saveConfigTimer);
-    const data = S.cfg.rememberKeys ? S.cfg : stripSecrets(S.cfg);
+    const data = stripSecrets(S.cfg, S.cfg.rememberKeys);
     if (S.dbOk) await dbPut("kv", data, "config");
     else lsSet(LS_CONFIG, JSON.stringify(data));
   }
@@ -344,7 +353,7 @@
   }
 
   async function exportData(includeKeys) {
-    const config = includeKeys ? deepClone(S.cfg) : stripSecrets(S.cfg);
+    const config = stripSecrets(S.cfg, includeKeys);
     const chats = S.dbOk ? (await dbAll("chats")) || [] : fallbackChats();
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }

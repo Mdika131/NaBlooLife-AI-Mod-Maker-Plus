@@ -54,6 +54,12 @@ assert.equal(partial.partial, true);
 assert.equal(I.jsonFromText('```json\n{"a":1}\n```').a, 1);
 assert.equal(I.jsonFromText("not json"), null);
 
+assert.ok(I.isChatModel("gemini-3.6-flash"));
+assert.ok(I.isChatModel("gpt-4o-vision")); // image-to-text stays
+assert.equal(I.isChatModel("dall-e-3"), false);
+assert.equal(I.isChatModel("black-forest-labs/flux-dev"), false);
+assert.equal(I.isChatModel("stability-ai/stable-diffusion-xl"), false);
+
 const safe = I.validateMod('(() => { "use strict"; if (typeof say === "function") say("hi"); })();');
 assert.equal(safe.ok, true, JSON.stringify(safe.issues));
 const bad = I.validateMod("eval('x'); fetch('https://x');");

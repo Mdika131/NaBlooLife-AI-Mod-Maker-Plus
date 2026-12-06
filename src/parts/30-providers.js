@@ -566,7 +566,7 @@
         .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
         .map((m) => String(m.name || "").replace(/^models\//, ""))
         .filter(Boolean);
-      ids = [...new Set(ids.map(String))].sort((a, b) => a.localeCompare(b));
+      ids = [...new Set(ids.map(String))].filter(isChatModel).sort((a, b) => a.localeCompare(b));
       p.models = ids;
       saveConfigSoon();
       return ids;
