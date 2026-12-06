@@ -110,6 +110,26 @@ the Workshop row, a fake model and a fake MCP server. It verifies that the exist
 opens the enhanced maker, that the stock screen is *not* opened, that a plan and MCP
 tool call happen, and that Install works.
 
+## Real-condition test
+
+The add-on was tested against the actual game served locally. To repeat it, keep a shallow
+clone of the game on the same drive (not `C:`), e.g.:
+
+```
+git clone --depth 1 https://github.com/LordCrazyerOfLife/NaBlooLife-Overhaul.git F:\Dev\NaBlooLife\NaBlooLife-Overhaul
+```
+
+Then start the local game + controlled provider/MCP server:
+
+```
+node test/real-server.mjs          # http://localhost:8899/game.html
+```
+
+Set `GAME_ROOT` if the clone lives elsewhere. Install `dist/ai-mod-maker-plus.js` through
+Settings → Custom Mod Sources, then open Workshop → Make a mod. The server logs requests
+with keys masked and serves mock OpenAI / Anthropic / Gemini / MCP endpoints at `/mock/*`
+and `/mcp`.
+
 ## Status
 
 Unofficial add-on. Built and tested against the current NaBlooLife Overhaul Workshop

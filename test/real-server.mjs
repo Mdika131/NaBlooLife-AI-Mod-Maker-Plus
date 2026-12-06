@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = process.env.GAME_ROOT || "F:\\Dev\\NaBlooLife\\_real-test\\NaBlooLife-Overhaul";
+const ROOT = process.env.GAME_ROOT || "F:\\Dev\\NaBlooLife\\NaBlooLife-Overhaul";
 const PORT = Number(process.env.PORT || 8899);
 const log = [];
 const record = (req, url, body) => {
