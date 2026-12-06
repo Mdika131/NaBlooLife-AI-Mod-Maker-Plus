@@ -7,6 +7,24 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-06
+
+### Added
+
+- **Resume where it left off.** The plan, tool rounds, extracted code, review and repair
+  stage are checkpointed to the chat. If the stream drops, the page reloads, or you press
+  Stop, a **Continue** banner resumes from the last completed stage instead of redoing the
+  whole request.
+- **Discard** on the banner to throw the checkpoint away.
+- Resume checkpoints are stored in IndexedDB with the chat and survive a game reload.
+
+### Changed
+
+- Starting a normal new message clears an old checkpoint, so a new request is never mixed
+  with an interrupted one.
+- Completed write state (history messages, raw stream) is removed from the checkpoint once
+  the file is extracted, keeping saves small.
+
 ## [1.0.2] — 2026-12-06
 
 Bug-fix release for Gemini tool calls. No breaking changes.
@@ -93,7 +111,8 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/releases/tag/v1.0.0

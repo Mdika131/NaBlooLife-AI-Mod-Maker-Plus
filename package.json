@@ -1,6 +1,6 @@
 {
   "name": "nabloolife-ai-mod-maker-plus",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "A standalone AI mod maker add-on for the NaBlooLife Overhaul Workshop, with BYOK providers, custom prompts, chain-of-thought planning and MCP tools.",
   "type": "module",
   "license": "MIT",

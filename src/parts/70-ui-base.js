@@ -168,6 +168,9 @@
       ".s-list.aipp .iact button{border:0;background:var(--sx);color:#fff;border-radius:18px;padding:7px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;min-height:34px}",
       ".s-list.aipp .iact button.pri{background:var(--acc);border-color:var(--acc);color:#06101f;font-weight:800}",
       ".s-list.aipp .ierr{color:#ff7183}",
+      ".s-list.aipp .aipp-resume{margin:10px 12px;padding:12px;border:1px solid var(--ln2);border-radius:14px;background:var(--pan);color:var(--tx);font-size:13px;line-height:1.45}",
+      ".s-list.aipp .aipp-resume b{display:block;margin-bottom:4px;font-size:14px}",
+      ".s-list.aipp .aipp-resume p{margin:0 0 9px;color:var(--mu);font-size:12.5px}",
       ".aipp-host{position:absolute;left:0;right:0;bottom:0;z-index:20;pointer-events:auto}",
       ".aipp-host .ig-bar{position:static;padding-bottom:calc(8px + env(safe-area-inset-bottom))}",
       ".aipp-host .ig-chip.quick{height:auto;display:inline-block;padding:7px 11px;border-radius:999px;white-space:nowrap;max-width:none;font-size:11.5px;color:var(--tx);cursor:pointer}",
@@ -311,6 +314,21 @@
     return '<div class="ig-hint">Describe the mod you want and send it. The AI writes it and you install it with one tap. Deep mode plans and reviews the file first.</div>';
   }
 
+  function resumeHtml() {
+    const cp = S.chat && S.chat.resume;
+    if (!cp || S.run) return "";
+    const labels = { plan: "planning", write: "writing the mod", review: "reviewing the mod", repair: "repairing the mod", done: "finishing" };
+    const stage = labels[cp.stage] || "working";
+    return [
+      '<div class="aipp-resume">',
+      "<b>Continue where it left off?</b>",
+      "<p>Saved while " + esc(stage) + " · " + esc(fmtWhen(cp.updatedAt)) + ". The plan and tool results are kept; only the unfinished step is retried.</p>",
+      '<div class="iact"><button type="button" class="pri" data-aipp-act="resume">Continue</button>' +
+        '<button type="button" data-aipp-act="discard-resume">Discard</button></div>',
+      "</div>",
+    ].join("");
+  }
+
   function attChip(a, i) {
     if (!a) return "";
     if (a.k === "img") return '<div class="ig-chip"><img src="' + esc(a.data) + '" alt=""><u data-aipp-act="del-att" data-i="' + i + '">×</u></div>';
@@ -392,7 +410,9 @@
     }
     if (m.error) {
       return time + '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col"><div class="ig-b ierr">' +
-        esc(m.errorText || "Something went wrong.") + '</div><div class="iact"><button type="button" data-aipp-act="retry">Retry</button></div></div></div>';
+        esc(m.errorText || "Something went wrong.") + '</div><div class="iact"><button type="button" data-aipp-act="retry">Retry</button>' +
+        (S.chat && S.chat.resume ? '<button type="button" class="pri" data-aipp-act="resume">Continue</button>' : "") +
+        "</div></div></div>";
     }
     const split = m.code ? { prose: m.content || "", code: m.code } : splitAssistant(m.content || "");
     return [
@@ -417,11 +437,14 @@
     };
     const d = S.run.draft;
     const split = splitAssistant(d.content || "");
+    const prose = d.prose || split.prose;
+    const code = d.code || split.code;
     return [
       '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col">',
       planHtml(d.plan),
-      split.prose ? '<div class="ig-b">' + esc(split.prose) + '</div><div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span></div>' : '<div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span> ' + esc(labels[S.run.stage] || "Working") + "</div>",
-      split.code ? '<div class="ig-b"><div class="ig-code">' + esc(truncate(split.code, 30000)) + "</div></div>" : "",
+      prose ? '<div class="ig-b">' + esc(prose) + '</div><div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span></div>' : '<div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span> ' + esc(labels[S.run.stage] || "Working") + "</div>",
+      reviewHtml(d.review),
+      code ? '<div class="ig-b"><div class="ig-code">' + esc(truncate(code, 30000)) + "</div></div>" : "",
       toolsHtml(d.toolLog),
       "</div></div>",
     ].join("");
@@ -554,7 +577,7 @@
       '<div class="ig" style="' + igVars() + '">',
       headerHtml(),
       '<div id="aippStatus" class="aipp-status' + (S.ui.status ? " on" : "") + '">' + esc(S.ui.status || "") + "</div>",
-      '<div class="ig-msgs"' + bg + ">" + introHtml() + msgs.map((m, i) => msgHtml(m, i, msgs)).join("") + pendingHtml() + "</div>",
+      '<div class="ig-msgs"' + bg + ">" + introHtml() + msgs.map((m, i) => msgHtml(m, i, msgs)).join("") + pendingHtml() + resumeHtml() + "</div>",
       '<div id="aippSpacer" style="height:150px"></div>',
       "</div>",
     ].join("");

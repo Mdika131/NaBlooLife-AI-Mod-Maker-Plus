@@ -153,13 +153,67 @@
     return extractCode(res.text);
   }
 
-  async function toolLoop({ p, system, messages, tools, signal }) {
-    let current = messages.slice();
-    const toolLog = [];
-    let reasoning = "",
-      usage = null,
-      collected = "";
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+  function newRunCheckpoint(chat, request, p) {
+    const mode = activeMode();
+    return {
+      v: 1,
+      request: String(request || ""),
+      mode,
+      providerId: p ? p.id : "",
+      model: (chat && chat.model) || (p && p.model) || "",
+      stage: mode === "fast" ? "write" : "plan",
+      plan: null,
+      system: "",
+      messages: null,
+      rounds: 0,
+      toolLog: [],
+      writtenText: "",
+      prose: "",
+      code: "",
+      reasoning: "",
+      usage: null,
+      review: null,
+      staticCheck: null,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  }
+
+  function draftFromCheckpoint(cp) {
+    const writing = cp.stage === "write";
+    return {
+      content: "",
+      prose: writing ? "" : cp.prose || "",
+      code: writing ? "" : cp.code || "",
+      partial: false,
+      reasoning: writing ? "" : cp.reasoning || "",
+      plan: cp.plan || null,
+      review: cp.review || null,
+      toolLog: cp.toolLog || [],
+    };
+  }
+
+  async function saveCheckpoint(chat, cp) {
+    cp.updatedAt = Date.now();
+    chat.resume = cp;
+    await saveChat(chat);
+  }
+
+  async function toolLoop({ p, system, messages, tools, signal, checkpoint, onCheckpoint }) {
+    let current = (messages || []).slice();
+    let toolLog = (checkpoint.toolLog || []).slice();
+    let reasoning = checkpoint.reasoning || "";
+    let usage = checkpoint.usage || null;
+    let collected = checkpoint.writtenText || "";
+    const startRound = Math.max(0, num(checkpoint.rounds, 0));
+    for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
+      checkpoint.rounds = round;
+      checkpoint.messages = current;
+      checkpoint.toolLog = toolLog;
+      checkpoint.writtenText = collected;
+      checkpoint.reasoning = reasoning;
+      checkpoint.usage = usage;
+      await onCheckpoint(checkpoint);
       setStage("write", tools.length ? "round " + (round + 1) : "");
       const res = await streamChat({
         provider: p,
@@ -202,107 +256,220 @@
         { role: "assistant", content: res.text || "", toolCalls: executed.map((x) => x.tc) },
         ...executed.map((x) => ({ role: "tool", toolCallId: x.tc.id, name: x.tc.name, content: x.result.content, isError: !!x.result.isError })),
       ]);
+      checkpoint.rounds = round + 1;
+      checkpoint.messages = current;
+      checkpoint.toolLog = toolLog;
+      checkpoint.writtenText = collected;
+      checkpoint.reasoning = reasoning;
+      checkpoint.usage = usage;
+      await onCheckpoint(checkpoint);
     }
+    checkpoint.messages = current;
+    checkpoint.toolLog = toolLog;
+    checkpoint.writtenText = collected;
+    checkpoint.reasoning = reasoning;
+    checkpoint.usage = usage;
+    await onCheckpoint(checkpoint);
     setStage("write", "final");
     const res = await streamChat({ provider: p, system, messages: current, tools: [], signal, onEvent: draftEvent });
-    return { text: res.text || collected, reasoning: reasoning + (res.reasoning || ""), toolLog, usage: res.usage || usage };
+    return {
+      text: res.text || collected,
+      reasoning: reasoning + (res.reasoning || ""),
+      toolLog,
+      usage: res.usage || usage,
+    };
   }
 
-  async function runTurn(chat, request) {
+  async function runTurn(chat, request, resume) {
+    if (!chat) throw new Error("No chat to run.");
+    const cp = resume || null;
+    if (cp) {
+      if (cp.providerId && S.cfg.providers[cp.providerId]) {
+        S.cfg.providerId = cp.providerId;
+        chat.providerId = cp.providerId;
+      }
+      if (cp.model) chat.model = cp.model;
+      if (cp.mode) chat.mode = cp.mode;
+      // Remove the error placeholders from failed attempts; the checkpoint and
+      // the banner are the durable record.
+      chat.messages = chat.messages.filter((m) => !(m.role === "assistant" && m.resumeError));
+      for (let i = chat.messages.length - 1; i >= 0; i--) {
+        const m = chat.messages[i];
+        if (m.role === "assistant" && m.error) {
+          chat.messages.splice(i, 1);
+          break;
+        }
+        if (m.role === "user") break;
+      }
+    }
     const p = ensureKeyedProvider();
     if (!p) throw new Error("No provider selected.");
-    if (!p.model) throw new Error("Pick a model in Settings.");
+    if (!chat.model && !p.model) throw new Error("Pick a model in Settings.");
     if (p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base) === false && !p.key) {
       throw new Error("This profile needs an API key. Use the Workshop stock profile, or add your own key in Settings.");
     }
+    const c = cp || newRunCheckpoint(chat, request, p);
+    if (!["plan", "write", "review", "repair", "done"].includes(c.stage)) {
+      c.stage = c.plan ? "write" : "plan";
+    }
+    c.providerId = p.id;
+    c.model = chat.model || p.model;
+    c.mode = c.mode || activeMode();
+    chat.resume = c;
     const ctrl = new AbortController();
     S.run = {
       abort: ctrl,
-      stage: "starting",
+      stage: c.stage,
       stageExtra: "",
       startedAt: Date.now(),
-      draft: { content: "", prose: "", code: "", partial: false, reasoning: "", plan: null, review: null, toolLog: [] },
+      draft: draftFromCheckpoint(c),
+      checkpoint: c,
     };
+    await saveChat(chat);
     renderChat();
     try {
       setStage("tools");
       await mcpConnectEnabled();
       const tools = allToolDefs();
-      const mode = activeMode();
-      let plan = null;
-      if (mode !== "fast") {
-        setStage("plan");
-        plan = await planStage(p, chat, request, tools, ctrl.signal);
-        S.run.draft.plan = plan;
+      const mode = c.mode || activeMode();
+
+      if (c.stage === "plan") {
+        if (mode === "fast") {
+          c.plan = null;
+          c.stage = "write";
+        } else {
+          setStage("plan");
+          c.plan = await planStage(p, chat, c.request, tools, ctrl.signal);
+          c.stage = "write";
+          S.run.draft.plan = c.plan;
+        }
+        await saveCheckpoint(chat, c);
         renderTick();
       }
-      setStage("write");
-      const system = buildSystemPrompt(plan, tools);
-      const written = await toolLoop({ p, system, messages: buildHistory(chat), tools, signal: ctrl.signal });
-      const split = splitAssistant(written.text);
-      let code = split.code || extractCode(written.text);
-      let prose = split.prose || (code ? "" : written.text.trim());
-      let review = null;
 
-      if (mode === "deep" && code) {
-        setStage("review");
-        const staticCheck = validateMod(code);
-        review = await critiqueStage(p, chat, request, plan, code, staticCheck, ctrl.signal);
-        if (review.fixedCode) {
-          const fixed = review.fixedCode.replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
-          if (extractCode(fixed) || /\(/.test(fixed)) {
-            review.diff = summarizeDiff(code, fixed);
-            code = fixed;
-            review.fixed = true;
+      if (c.stage === "write") {
+        if (!c.system) c.system = buildSystemPrompt(c.plan, tools);
+        setStage("write");
+        const written = await toolLoop({
+          p,
+          system: c.system,
+          messages: c.messages || buildHistory(chat),
+          tools,
+          signal: ctrl.signal,
+          checkpoint: c,
+          onCheckpoint: () => saveCheckpoint(chat, c),
+        });
+        c.writtenText = written.text;
+        c.reasoning = written.reasoning;
+        c.usage = written.usage || null;
+        c.toolLog = written.toolLog;
+        const split = splitAssistant(written.text);
+        c.code = split.code || extractCode(written.text);
+        c.prose = split.prose || (c.code ? "" : written.text.trim());
+        c.stage = c.code ? "review" : "done";
+        S.run.draft.content = written.text;
+        S.run.draft.code = c.code;
+        S.run.draft.prose = c.prose;
+        // The write state is no longer needed once the file is extracted.
+        c.messages = null;
+        c.writtenText = "";
+        c.system = "";
+        c.rounds = 0;
+        await saveCheckpoint(chat, c);
+      }
+
+      if (c.stage === "review") {
+        if (mode === "deep" && c.code) {
+          setStage("review");
+          const staticCheck = validateMod(c.code);
+          c.staticCheck = staticCheck;
+          const review = await critiqueStage(p, chat, c.request, c.plan, c.code, staticCheck, ctrl.signal);
+          c.review = review;
+          let applied = false;
+          if (review.fixedCode) {
+            const fixed = review.fixedCode.replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
+            if (extractCode(fixed) || /\(/.test(fixed)) {
+              review.diff = summarizeDiff(c.code, fixed);
+              c.code = fixed;
+              review.fixed = true;
+              applied = true;
+            }
           }
-        } else if ((review.verdict === "fix" || staticCheck.issues.some((i) => i.severity === "high")) && review.issues.length) {
-          setStage("repair");
-          const repaired = await repairStage(p, code, review.issues, ctrl.signal);
-          if (repaired) {
-            review.diff = summarizeDiff(code, repaired);
-            code = repaired;
-            review.repaired = true;
+          if (applied) {
+            review.fixedCode = null;
+            const finalCheck = validateMod(c.code);
+            review.static = finalCheck;
+            review.issues = finalCheck.issues;
+            if (!review.issues.length) review.verdict = "pass";
+            c.stage = finalCheck.issues.some((i) => i.severity === "high") ? "repair" : "done";
+          } else if ((review.verdict === "fix" || staticCheck.issues.some((i) => i.severity === "high")) && review.issues.length) {
+            c.stage = "repair";
+          } else {
+            c.stage = "done";
           }
+          S.run.draft.review = c.review;
+          S.run.draft.code = c.code;
+          await saveCheckpoint(chat, c);
+        } else {
+          const chk = validateMod(c.code);
+          c.review = { verdict: "unchecked", issues: chk.issues, static: chk, skipped: true };
+          c.stage = "done";
+          await saveCheckpoint(chat, c);
         }
-        const finalCheck = validateMod(code);
-        review.static = finalCheck;
-        review.issues = finalCheck.issues;
-        if (!review.issues.length) review.verdict = "pass";
-      } else if (code && mode !== "deep") {
-        review = { verdict: "unchecked", issues: validateMod(code).issues, static: validateMod(code), skipped: true };
+      }
+
+      if (c.stage === "repair") {
+        setStage("repair");
+        const repaired = await repairStage(p, c.code, c.review.issues, ctrl.signal);
+        if (repaired) {
+          c.review.diff = summarizeDiff(c.code, repaired);
+          c.code = repaired;
+          c.review.repaired = true;
+        }
+        const finalCheck = validateMod(c.code);
+        c.review.static = finalCheck;
+        c.review.issues = finalCheck.issues;
+        if (!c.review.issues.length) c.review.verdict = "pass";
+        c.stage = "done";
+        S.run.draft.review = c.review;
+        S.run.draft.code = c.code;
+        await saveCheckpoint(chat, c);
       }
 
       const done = {
         id: uid("m"),
         role: "assistant",
-        content: prose,
-        code,
-        reasoning: written.reasoning,
-        plan,
-        review,
-        toolLog: written.toolLog,
-        providerId: p.id,
-        model: activeModel(),
-        mode,
+        content: c.prose || "",
+        code: c.code || "",
+        reasoning: c.reasoning || "",
+        plan: c.plan || null,
+        review: c.review || null,
+        toolLog: c.toolLog || [],
+        providerId: c.providerId || p.id,
+        model: c.model || activeModel(),
+        mode: c.mode || mode,
         ts: Date.now(),
-        usage: written.usage || null,
-        stats: code ? validateMod(code).stats : null,
+        usage: c.usage || null,
+        stats: c.code ? validateMod(c.code).stats : null,
       };
       chat.messages.push(done);
+      chat.resume = null;
       updateChatTitle(chat);
       await saveChat(chat);
     } catch (e) {
       const msg = String((e && e.message) || e);
-      const partial = S.run && S.run.draft ? S.run.draft : null;
+      const draft = S.run && S.run.draft ? S.run.draft : null;
+      chat.resume = c;
       chat.messages.push({
         id: uid("m"),
         role: "assistant",
-        content: partial && partial.content ? partial.content : "",
+        content: draft && draft.content ? draft.content : c.prose || "",
         error: true,
+        resumeError: true,
         errorText: msg,
-        toolLog: partial && partial.toolLog ? partial.toolLog : [],
+        toolLog: draft && draft.toolLog ? draft.toolLog : c.toolLog || [],
         ts: Date.now(),
-        model: activeModel(),
+        model: c.model || activeModel(),
       });
       await saveChat(chat);
       setStatus(msg.slice(0, 160));
@@ -319,12 +486,31 @@
     }
   }
 
+  async function resumeRun() {
+    const chat = S.chat;
+    if (!chat || !chat.resume || S.run) return;
+    try {
+      await runTurn(chat, chat.resume.request || "", chat.resume);
+    } catch (e) {
+      setStatus(String((e && e.message) || e).slice(0, 160));
+    }
+  }
+
+  async function discardResume() {
+    const chat = S.chat;
+    if (!chat || !chat.resume) return;
+    chat.resume = null;
+    await saveChat(chat);
+    renderChat();
+  }
+
   async function sendMessage(text, atts) {
     const content = String(text || "").trim();
     if (!content && !(atts && atts.length)) return;
     if (S.run) return toast("Still working", "Wait for the current reply to finish, or press Stop.");
     if (!S.ready) await loadBoot();
     const chat = await ensureChat();
+    chat.resume = null; // a new request supersedes an interrupted one
     chat.messages.push({ id: uid("m"), role: "user", content, atts: atts || [], ts: Date.now(), providerId: provider().id, model: activeModel() });
     updateChatTitle(chat);
     await saveChat(chat);
@@ -347,6 +533,7 @@
     const chat = S.chat;
     if (!chat) return;
     const msgs = chat.messages;
+    chat.resume = null;
     const lastAssistant = [...msgs].reverse().find((m) => m.role === "assistant");
     if (!lastAssistant) return;
     const idx = msgs.indexOf(lastAssistant);

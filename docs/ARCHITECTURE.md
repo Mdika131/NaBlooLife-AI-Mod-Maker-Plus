@@ -72,6 +72,21 @@ runs a reviewer on the generated code, merges its issues with static findings, a
 one repair call when the verdict is `fix`. Plans, reviews, thinking and tool logs are
 stored on the assistant message and rendered as `<details>` cards.
 
+## Resume checkpoints
+
+`chat.resume` is a JSON checkpoint written before every model call and after every stage:
+
+- `stage`: `plan`, `write`, `review`, `repair` or `done`
+- `plan`, `prose`, `code`, `review`, `toolLog`, `reasoning`
+- `messages`: neutral tool-loop history, kept until the file is extracted
+- `system`, `request`, `mode`, `providerId`, `model`, `rounds`
+
+`toolLoop` saves before each round and after each tool round. A failure during a stream
+therefore redoes only that round; completed tool results and the plan are reused. On reload,
+the checkpoint is read from IndexedDB, the chat shows **Continue**, and `runTurn` starts at
+`stage` instead of the beginning. The error placeholder is removed on resume. A normal new
+message clears the checkpoint.
+
 ## Storage
 
 IndexedDB `aipp-store` version 1:

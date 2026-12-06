@@ -18,6 +18,7 @@ Built and tested against the current NaBlooLife Overhaul Workshop
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans, reviews and thinking are shown as collapsible cards. |
 | MCP | Streamable HTTP servers, paginated `tools/list`, `tools/call`, approval prompts, tool logs. Built-in local tools for API lookup, validation and installed mods. |
 | Streaming | Live answers with a Stop button. OpenAI-compatible, Anthropic and Gemini wire formats. |
+| Resume | Plan, tool rounds, code, review and repair are checkpointed. After a network drop, reload or Stop, **Continue** resumes from the last completed stage; **Discard** throws it away. |
 | Chat history | Multiple conversations in IndexedDB, auto-titles, search, export/import, and one-time import of the stock maker's old chat. |
 | Code actions | Install, copy, download, "Improve", static validation, before/after diff after a repair. |
 | Chat-only models | Image generators are filtered from every list; vision / image-to-text chat models stay. |

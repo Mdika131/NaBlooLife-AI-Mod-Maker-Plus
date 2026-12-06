@@ -13,6 +13,7 @@ does not contain game code. Read this before changing anything.
 - Providers: Workshop stock (read-only, key read from the loaded game script), UnoRouter,
   OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom.
 - Reasoning modes: Fast, Plan, Deep (plan → write → review → repair).
+- Resume: `chat.resume` checkpoints the plan, tool rounds, code and review; **Continue** resumes from the last completed stage after a stop, error or reload.
 - MCP: Streamable HTTP, client-side, with approval prompts.
 - Chat-only model lists: filter out image generators, keep vision/image-to-text models.
 

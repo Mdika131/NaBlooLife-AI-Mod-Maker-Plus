@@ -96,8 +96,8 @@ const config = {
   seenIntro: true,
 };
 
-function jsonResponse(obj) {
-  return new Response(JSON.stringify(obj), { status: 200, headers: { "content-type": "application/json" } });
+function jsonResponse(obj, status) {
+  return new Response(JSON.stringify(obj), { status: status || 200, headers: { "content-type": "application/json" } });
 }
 function sseResponse(chunks) {
   const enc = new TextEncoder();
@@ -128,6 +128,10 @@ window.fetch = async (url, opts) => {
   }
   if (u.includes("/chat/completions")) {
     const system = (body.messages[0] && body.messages[0].content) || "";
+    if (window.__failNextWriter && !/planning stage|strict reviewer|repair a/i.test(system)) {
+      window.__failNextWriter = false;
+      return jsonResponse({ error: { message: "Simulated network stop" } }, 500);
+    }
     if (system.includes("planning stage")) {
       return jsonResponse({ choices: [{ message: { content: JSON.stringify({
         goal: "Say hi in the life log", requirements: ["one complete file"], apis: [{ name: "say", why: "writes the log" }], steps: ["guard say", "call say"], risks: [], openQuestions: [],
@@ -220,6 +224,28 @@ window.fetch = async (url, opts) => {
     if (afterInput !== beforeInput) throw new Error("composer was rebuilt during a normal render");
     if (afterInput.value !== "keep this draft") throw new Error("composer lost the draft");
     sayLog("[ok] composer survives a re-render and keeps the draft");
+
+    // Interrupt the writer, keep the plan, then Continue.
+    document.querySelector('#sList [data-aipp-act="new-chat"]').click();
+    await sleep(300);
+    const S2 = window.AI_MOD_MAKER_PLUS.state;
+    window.__failNextWriter = true;
+    const resumeInput = document.getElementById("aippIn");
+    resumeInput.value = "Resume test";
+    resumeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-aipp-act="send"]').click();
+    await waitFor(() => S2.chat.resume && S2.chat.messages.some((m) => m.error), "checkpoint after failure", 15000);
+    if (!S2.chat.resume.plan) throw new Error("plan was not kept in the checkpoint");
+    if (S2.chat.resume.stage !== "write") throw new Error("unexpected resume stage: " + S2.chat.resume.stage);
+    sayLog("[ok] interruption saved plan + stage: " + S2.chat.resume.stage);
+    const resumeBtn = await waitFor(() => document.querySelector('[data-aipp-act="resume"]'), "resume button").then(
+      () => document.querySelector('[data-aipp-act="resume"]'),
+    );
+    resumeBtn.click();
+    await waitFor(() => S2.chat.messages.some((m) => m.role === "assistant" && m.code), "resumed reply", 20000);
+    if (S2.chat.resume) throw new Error("checkpoint was not cleared after resume");
+    sayLog("[ok] Continue resumed and cleared the checkpoint");
+
     sayLog("ALL TESTS PASSED", true);
   } catch (e) {
     sayLog("FAIL: " + (e && e.message ? e.message : e), false);

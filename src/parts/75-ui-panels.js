@@ -759,6 +759,8 @@
       },
       retry: safe(() => regenerateLast()),
       regenerate: safe(() => regenerateLast()),
+      resume: safe(() => resumeRun()),
+      "discard-resume": safe(() => discardResume()),
       quick: () => {
         S.ui.draftText = b.textContent.trim();
         const inp = $("aippIn");
