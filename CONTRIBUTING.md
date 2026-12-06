@@ -7,7 +7,7 @@ small, keep it readable, and test it in the game.
 
 ```
 git clone <this repo>
-cd NaBlooLife-AI-Mod-Maker
+cd NaBlooLife-AI-Mod-Maker-Plus
 npm test
 ```
 
@@ -57,5 +57,5 @@ temp, or `C:`. See [AGENTS.md](AGENTS.md).
 
 ## License
 
-By contributing you agree that your changes are licensed under the MIT license in
+By contributing you agree that your changes are licensed under the GNU GPL v3.0 license in
 [LICENSE](LICENSE).
