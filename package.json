@@ -1,0 +1,25 @@
+{
+  "name": "nabloolife-ai-mod-maker-plus",
+  "version": "1.0.0",
+  "description": "A standalone AI mod maker add-on for the NaBlooLife Overhaul Workshop, with BYOK providers, custom prompts, chain-of-thought planning and MCP tools.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node --check dist/ai-mod-maker-plus.js",
+    "test": "npm run build && npm run check && node test/unit.mjs",
+    "test:harness": "node test/serve.mjs",
+    "test:real": "node test/real-server.mjs"
+  },
+  "keywords": [
+    "nabloolife",
+    "mod",
+    "ai",
+    "mcp",
+    "byok"
+  ]
+}

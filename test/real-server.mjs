@@ -3,10 +3,40 @@
 // node test/real-server.mjs
 import http from "node:http";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = process.env.GAME_ROOT || "F:\\Dev\\NaBlooLife\\NaBlooLife-Overhaul";
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(HERE, "..");
+const ROOT = path.resolve(process.env.GAME_ROOT || path.resolve(PROJECT_ROOT, "..", "NaBlooLife-Overhaul"));
+
+/* The game is served straight from its one clone. Nothing here copies it.
+ * Refuse the test if GAME_ROOT points at a repo, worktree, .opencode folder,
+ * temp directory or C:, so an accidental copy can never be used or encouraged. */
+function assertInPlace(root) {
+  const bad = [];
+  if (/^c:[\\/]/i.test(root)) bad.push("the C: drive");
+  if (root === PROJECT_ROOT || root.startsWith(PROJECT_ROOT + path.sep)) bad.push("this add-on repository");
+  if (/[\\/](\.opencode|worktrees?|_real-test|NaBlooLife-AI-Mod-Maker)([\\/]|$)/i.test(root)) bad.push("a repo/worktree/.opencode folder");
+  if (root === path.resolve(os.tmpdir()) || root.startsWith(path.resolve(os.tmpdir()) + path.sep)) bad.push("a temp folder");
+  if (/(^|[\\/])NaBlooLife-AI-Mod-Maker([\\/]|$)/i.test(root)) bad.push("this add-on repository");
+  if (bad.length) {
+    console.error(
+      "Refusing to serve the game from " + root + " (" + [...new Set(bad)].join(", ") + ").\n" +
+        "Keep one clone outside this repo (for example a sibling NaBlooLife-Overhaul folder)\n" +
+        "and serve it in place. Never copy it into this repo, a worktree, an .opencode folder,\n" +
+        "temp, or C:. Set GAME_ROOT if it lives elsewhere.",
+    );
+    process.exit(1);
+  }
+  if (!fs.existsSync(path.join(root, "game.html"))) {
+    console.error("No game.html in " + root + ". Clone the game once outside this repo and set GAME_ROOT (see AGENTS.md).");
+    process.exit(1);
+  }
+}
+assertInPlace(ROOT);
+
 const PORT = Number(process.env.PORT || 8899);
 const log = [];
 const record = (req, url, body) => {

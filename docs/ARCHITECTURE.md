@@ -94,3 +94,5 @@ approach so scrolling and the slide animation cannot cover it. Clicks are delega
 - `test/unit.mjs` runs the built file in a Node VM with a minimal DOM stub and checks
   code extraction, validation, diffing, JSON parsing and all three message converters.
 - `test/harness.html` runs the full flow in a browser with fake fetch responses.
+  `node test/serve.mjs` serves it at `http://localhost:8900/test/harness.html` so the
+  harness can load `../dist/ai-mod-maker-plus.js`.

@@ -149,7 +149,7 @@ window.fetch = async (url, opts) => {
   });
   localStorage.setItem("aipp-config", JSON.stringify(config));
   const s = document.createElement("script");
-  s.src = "./ai-mod-maker-plus.js";
+  s.src = "../dist/ai-mod-maker-plus.js";
   s.onerror = () => sayLog("FAIL: could not load the mod file", false);
   document.head.appendChild(s);
   try {
@@ -182,8 +182,9 @@ window.fetch = async (url, opts) => {
     if (!a.toolLog || !a.toolLog.length) throw new Error("no MCP tool call in the log");
     sayLog("[ok] MCP tool used: " + a.toolLog[0].name);
     if (a.error) throw new Error("assistant error: " + a.errorText);
-    const install = document.querySelector('[data-aipp-act="install"]');
-    if (!install) throw new Error("no Install button");
+    const install = await waitFor(() => document.querySelector('[data-aipp-act="install"]'), "install button").then(
+      () => document.querySelector('[data-aipp-act="install"]'),
+    );
     install.click();
     await sleep(150);
     if (!window.__installed.length) throw new Error("install did not add a mod");

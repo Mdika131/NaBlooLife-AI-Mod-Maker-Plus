@@ -3,3 +3,12 @@ vendor/
 *.log
 .DS_Store
 *.tmp
+
+# Never keep a game copy inside the add-on repo.
+NaBlooLife-Overhaul/
+_real-test/
+.worktrees/
+worktrees/
+.opencode/
+
+test/ai-mod-maker-plus.js
