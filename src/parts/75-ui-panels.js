@@ -159,7 +159,9 @@
     return [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
-      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>",
+      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>" +
+      (p.stockKey ? '<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop." : "Not found — open the Workshop in the game, then reopen this screen.") + "</p>" +
+        '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>' : ""),
       '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
       '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>',
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
@@ -556,6 +558,11 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
+      "refresh-stock-key": safe(async () => {
+        const p = await ensureStockProfile();
+        toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");
+        renderSettings();
+      }),
       "add-provider": safe(async () => {
         const preset = S.ui.newPreset || "openrouter";
         const name = typeof prompt === "function" ? prompt("Name for the new provider:", PROVIDER_PRESETS[preset].name) : "";

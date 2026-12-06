@@ -45,6 +45,8 @@
     allToolDefs,
     defaultConfig,
     mergeConfig,
+    discoverStockKey,
+    ensureStockProfile,
     PROVIDER_PRESETS,
     STOCK_MODELS,
     addProviderProfile,

@@ -222,6 +222,37 @@
     return S.chat;
   }
 
+  /* The stock maker keeps its API key in a closure. Read it from the script
+   * the game already loaded, so this add-on never has to ship the key itself. */
+  async function discoverStockKey() {
+    try {
+      const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
+      if (!s || !s.src) return "";
+      const res = await fetch(s.src, { cache: "no-store" });
+      if (!res.ok) return "";
+      const text = await res.text();
+      const m = /\b(?:const|let|var)\s+AI_KEY\s*=\s*["']([^"']+)["']/.exec(text);
+      return m ? m[1] : "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function ensureStockProfile() {
+    const p = S.cfg.providers["stock-workshop"];
+    if (!p) return null;
+    // Always re-read: the Workshop key can rotate between game versions.
+    const key = await discoverStockKey();
+    p.key = key;
+    const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
+    if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
+      S.cfg.providerId = "stock-workshop";
+      if (S.chat) S.chat.providerId = "stock-workshop";
+    }
+    await saveConfig();
+    return p;
+  }
+
   async function loadBoot() {
     S.db = await openDb();
     S.dbOk = !!S.db;
@@ -229,6 +260,7 @@
     await loadConfig();
     S.ui.aiWp = lsGet("fl-ws-ai-wp") || "";
     if (!IG_THEMES[S.cfg.theme]) S.cfg.theme = "dark";
+    await ensureStockProfile();
     if (!S.cfg.migratedLegacy) {
       await migrateLegacy();
       S.cfg.migratedLegacy = true;

@@ -296,6 +296,21 @@
         note: p.note,
       };
     }
+    providers["stock-workshop"] = {
+      id: "stock-workshop",
+      name: "Workshop stock models",
+      label: "Workshop stock",
+      stock: true,
+      stockKey: true,
+      custom: false,
+      type: "openai",
+      base: PROVIDER_PRESETS.unorouter.base,
+      key: "",
+      model: STOCK_MODELS[0],
+      models: STOCK_MODELS.slice(),
+      headers: {},
+      note: "Uses the key the Workshop already ships with, read from its loaded script. Same endpoint and 15 models as the stock Make a mod.",
+    };
     return {
       schema: 1,
       providerId: "unorouter",
@@ -719,6 +734,37 @@
     return S.chat;
   }
 
+  /* The stock maker keeps its API key in a closure. Read it from the script
+   * the game already loaded, so this add-on never has to ship the key itself. */
+  async function discoverStockKey() {
+    try {
+      const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
+      if (!s || !s.src) return "";
+      const res = await fetch(s.src, { cache: "no-store" });
+      if (!res.ok) return "";
+      const text = await res.text();
+      const m = /\b(?:const|let|var)\s+AI_KEY\s*=\s*["']([^"']+)["']/.exec(text);
+      return m ? m[1] : "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function ensureStockProfile() {
+    const p = S.cfg.providers["stock-workshop"];
+    if (!p) return null;
+    // Always re-read: the Workshop key can rotate between game versions.
+    const key = await discoverStockKey();
+    p.key = key;
+    const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
+    if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
+      S.cfg.providerId = "stock-workshop";
+      if (S.chat) S.chat.providerId = "stock-workshop";
+    }
+    await saveConfig();
+    return p;
+  }
+
   async function loadBoot() {
     S.db = await openDb();
     S.dbOk = !!S.db;
@@ -726,6 +772,7 @@
     await loadConfig();
     S.ui.aiWp = lsGet("fl-ws-ai-wp") || "";
     if (!IG_THEMES[S.cfg.theme]) S.cfg.theme = "dark";
+    await ensureStockProfile();
     if (!S.cfg.migratedLegacy) {
       await migrateLegacy();
       S.cfg.migratedLegacy = true;
@@ -3170,7 +3217,9 @@
     return [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
-      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>",
+      '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + " · " + esc(p.base || "no base URL") + "</p>" +
+      (p.stockKey ? '<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (p.key ? "Loaded from the Workshop." : "Not found — open the Workshop in the game, then reopen this screen.") + "</p>" +
+        '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock key</button></div>' : ""),
       '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
       '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>',
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
@@ -3567,6 +3616,11 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
+      "refresh-stock-key": safe(async () => {
+        const p = await ensureStockProfile();
+        toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");
+        renderSettings();
+      }),
       "add-provider": safe(async () => {
         const preset = S.ui.newPreset || "openrouter";
         const name = typeof prompt === "function" ? prompt("Name for the new provider:", PROVIDER_PRESETS[preset].name) : "";
@@ -3977,6 +4031,8 @@
     allToolDefs,
     defaultConfig,
     mergeConfig,
+    discoverStockKey,
+    ensureStockProfile,
     PROVIDER_PRESETS,
     STOCK_MODELS,
     addProviderProfile,

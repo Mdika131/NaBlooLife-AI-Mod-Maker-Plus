@@ -296,6 +296,21 @@
         note: p.note,
       };
     }
+    providers["stock-workshop"] = {
+      id: "stock-workshop",
+      name: "Workshop stock models",
+      label: "Workshop stock",
+      stock: true,
+      stockKey: true,
+      custom: false,
+      type: "openai",
+      base: PROVIDER_PRESETS.unorouter.base,
+      key: "",
+      model: STOCK_MODELS[0],
+      models: STOCK_MODELS.slice(),
+      headers: {},
+      note: "Uses the key the Workshop already ships with, read from its loaded script. Same endpoint and 15 models as the stock Make a mod.",
+    };
     return {
       schema: 1,
       providerId: "unorouter",
