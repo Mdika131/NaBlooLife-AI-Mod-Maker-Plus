@@ -1,35 +1,86 @@
 # Changelog
 
-## 1.0.1
+All notable changes to **AI Mod Maker+** are documented here.
 
-- Fix Gemini requests: `contents[]` now uses `parts[]` instead of `content[]` (the 400
-  "Unknown name content" error).
-- Fix the composer being rebuilt on every streaming tick, which dropped focus and the draft.
-- Preserve the scroll position when the player scrolls up during a stream.
-- Provider changes in the model picker stay in the picker.
-- Static high-severity findings and syntax errors now trigger the repair stage even if the
-  reviewer says pass.
-- Add the missing **Browse models** button.
-- Unchecking every MCP tool now blocks that server's tools instead of allowing all.
-- Filter `gpt-image-*` alongside the other image generators.
+The project follows [Semantic Versioning](https://semver.org/). The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.0.0
+## [Unreleased]
+
+## [1.0.1] — 2026-12-06
+
+Bug-fix release. No breaking changes; reinstall `dist/ai-mod-maker-plus.js` to pick it up.
+
+### Fixed
+
+- **Gemini requests failed with HTTP 400** (`Unknown name "content" at contents[d]`).
+  Google `contents[]` now uses `parts[]` instead of `content[]`.
+- **Composer lost focus and the draft while the AI streamed.** It was being rebuilt on every
+  streaming tick. It now remounts only when its state changes and restores focus/selection.
+- **Scroll jumped to the bottom while reading an older message.** The chat now follows the
+  stream only when you are already near the bottom.
+- **Model picker sent you back to Settings** when changing provider. It stays in the picker.
+- **Syntax errors and high-severity static findings did not always trigger repair.**
+  They now force the repair stage even when the reviewer says `pass`.
+- **Unchecking every MCP tool allowed all tools again.** The last uncheck now blocks that
+  server's tools.
+- **Delayed chat saves could target the wrong conversation.** The save now captures its
+  target chat.
+- **The browser harness could hang** when several tabs were open, because of
+  `indexedDB.deleteDatabase`. It now clears the stores instead.
+
+### Added
+
+- **Browse models** button in provider settings. It opens the model picker, which was
+  previously unreachable from the UI.
+- `gpt-image-*` to the image-generator filter. Vision / image-to-text models are untouched.
+
+### Changed
+
+- MCP tool checkbox hint now explains that checked tools are allowed and unchecking all
+  blocks the server.
+
+## [1.0.0] — 2026-12-06
 
 First public release.
 
-- Standalone add-on for the Workshop's existing **Make a mod** row. No source edits, no new
-  menu row.
-- Stock DM layout, seven themes, wallpapers, emoji / file / photo / sticker composer, and
-  the 15 original model ids.
-- BYOK providers: UnoRouter, OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek,
-  Mistral, Ollama, LM Studio, custom OpenAI-compatible. Unlimited profiles.
-- Read-only **Workshop stock** profile: reads the Workshop's key at runtime, hides it, and
-  never stores it.
-- Custom system prompt with presets and variables.
-- Fast / Plan / Deep reasoning; plan, review and repair cards.
-- MCP Streamable HTTP client with approval prompts, tool logs, local tools and an example
-  server.
-- Streaming, stop, multi-chat history, import/export, install/copy/download/improve.
-- Static validation before install.
+### Added
+
+- Standalone add-on for the Workshop's existing **Make a mod** row. No game source edits and
+  no new menu row.
+- Stock Instagram-style chat layout: bubbles, avatar, timestamps, model picker, seven
+  themes, wallpapers, and the emoji / file / photo / sticker composer.
+- All 15 original model ids, kept in a separate **Workshop stock** group.
+- BYOK providers: UnoRouter, OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, DeepSeek,
+  Mistral, Ollama, LM Studio, and custom OpenAI-compatible endpoints.
+- Unlimited provider profiles, each with its own name, key, base URL, model and headers.
+- Read-only **Workshop stock** profile. Reads the Workshop's shipped key at runtime, hides
+  it in the UI, and never writes it to storage, exports or this repository.
+- Custom system prompt with Balanced / Strict / UI-first / Minimal / Blank presets, saved
+  presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}` variables.
+- **Fast**, **Plan** and **Deep** reasoning modes. Deep runs plan → write → static check →
+  review → repair. Plans, reviews, thinking and tool calls render as collapsible cards.
+- MCP Streamable HTTP client: `initialize`, `tools/list` pagination, `tools/call`, SSE
+  responses, `Mcp-Session-Id`, approval prompts, tool logs and per-server tool allow-lists.
+- Built-in local tools: game API lookup, static validation, installed mod list and saved
+  mod code reader.
+- Streaming replies with a Stop button.
+- Multiple chats in IndexedDB, auto-titles, search, export/import, and one-time import of
+  the stock maker's old conversation.
+- Install, copy, download and "Improve" actions; static validation before install;
+  before/after diff after a repair.
 - Chat-only model lists: image generators filtered, vision models kept.
-- Themed scrollbars.
+- Themed thin scrollbars that follow the active stock palette.
+- Browser harness, Node unit tests, optional real-game test server and CI.
+
+### Notes
+
+- Keys are stored in IndexedDB and are not encrypted. Use a key with a spending limit that
+  you can revoke.
+- The Workshop stock key is read from the game at runtime. It is not included in this
+  repository.
+- Generated mods are not sandboxed. Read the code before installing.
+
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/releases/tag/v1.0.0

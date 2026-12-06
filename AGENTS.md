@@ -88,7 +88,8 @@ No dependencies. Node 20+ for `import.meta.dirname`.
 ## Release checklist
 
 1. Bump `VERSION` in `src/parts/00-head.js` and `package.json`.
-2. `npm test`.
-3. Commit `src/`, `dist/`, docs, and tests together.
-4. Tag `vX.Y.Z`.
-5. Attach `dist/ai-mod-maker-plus.js` to the GitHub release.
+2. Update `CHANGELOG.md` and `RELEASE_NOTES.md`.
+3. `npm test`.
+4. Commit `src/`, `dist/`, docs, and tests together.
+5. Tag `vX.Y.Z`.
+6. Publish the `RELEASE_NOTES.md` text and attach `dist/ai-mod-maker-plus.js` to the GitHub release.

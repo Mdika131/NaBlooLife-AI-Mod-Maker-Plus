@@ -137,6 +137,11 @@ docs/                 architecture and MCP notes
   this add-on needs a small update.
 - Browser only. No server component for the add-on itself.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the full history and
+[RELEASE_NOTES.md](RELEASE_NOTES.md) for ready-to-publish notes.
+
 ## License
 
 MIT for this add-on. NaBlooLife, the Workshop, and their original code belong to their
