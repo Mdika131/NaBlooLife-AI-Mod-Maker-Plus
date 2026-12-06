@@ -4,7 +4,8 @@ A standalone add-on for **NaBlooLife Overhaul** that upgrades the Workshop's exi
 **Make a mod** chat. It does not edit `workshop.js`, `game.html`, or any game file, and it
 does not add a menu row: tapping Workshop → **Make a mod** opens this maker in its place.
 
-Built and tested against `workshop.js?v=9` / the current NaBlooLife Overhaul Workshop.
+Built and tested against the current NaBlooLife Overhaul Workshop
+(`scripts/tools/workshop.js?v=18`).
 
 ## Features
 
