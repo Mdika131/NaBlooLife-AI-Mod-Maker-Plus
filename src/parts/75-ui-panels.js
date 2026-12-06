@@ -558,6 +558,20 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
+      "use-stock-key": safe(async () => {
+        const p = await ensureStockProfile();
+        if (!p || !p.key) return toast("Stock key", "Could not read the key from the Workshop script. Open the Workshop in the game first.", true);
+        S.cfg.providerId = p.id;
+        if (S.chat) {
+          S.chat.providerId = p.id;
+          if (!isStockModel(chatModel())) S.chat.model = p.model;
+        }
+        S.ui.status = "";
+        await saveConfig();
+        if (S.chat) await saveChat(S.chat);
+        renderChat();
+        toast("Workshop stock", "Using the Workshop's built-in key with its 15 models.");
+      }),
       "refresh-stock-key": safe(async () => {
         const p = await ensureStockProfile();
         toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");

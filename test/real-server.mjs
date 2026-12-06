@@ -14,8 +14,8 @@ const record = (req, url, body) => {
     ts: Date.now(),
     url,
     method: req.method,
-    authorization: req.headers.authorization || "",
-    xApiKey: req.headers["x-api-key"] || "",
+    authorization: req.headers.authorization ? String(req.headers.authorization).replace(/(Bearer\s+).+/, "$1••••") : "",
+    xApiKey: req.headers["x-api-key"] ? "••••" : "",
     danger: req.headers["anthropic-dangerous-direct-browser-access"] || "",
     body: typeof body === "string" ? body.slice(0, 30000) : body,
   });

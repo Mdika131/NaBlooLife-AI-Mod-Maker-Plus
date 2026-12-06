@@ -2215,6 +2215,23 @@
     return (S.chat && S.chat.mode) || S.cfg.mode || "deep";
   }
 
+  /* If the chosen profile has no key but the Workshop's stock profile does,
+   * use that instead of failing. The key is read from the game at runtime. */
+  function ensureKeyedProvider() {
+    const current = activeProvider();
+    if (current && (current.key || (current.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(current.base)))) return current;
+    const stock = S.cfg.providers["stock-workshop"];
+    if (!stock || !stock.key) return current;
+    S.cfg.providerId = stock.id;
+    if (S.chat) {
+      S.chat.providerId = stock.id;
+      if (!isStockModel(chatModel())) S.chat.model = stock.model;
+    }
+    saveConfigSoon();
+    if (S.chat) saveChatSoon(S.chat);
+    return stock;
+  }
+
   function messageToNeutral(m, shortCode) {
     const out = { role: m.role, content: String(m.content || "") };
     if (m.role === "user") {
@@ -2391,11 +2408,11 @@
   }
 
   async function runTurn(chat, request) {
-    const p = activeProvider();
+    const p = ensureKeyedProvider();
     if (!p) throw new Error("No provider selected.");
     if (!p.model) throw new Error("Pick a model in Settings.");
     if (p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base) === false && !p.key) {
-      throw new Error("Add an API key in Settings. This add-on does not ship one.");
+      throw new Error("This profile needs an API key. Use the Workshop stock profile, or add your own key in Settings.");
     }
     const ctrl = new AbortController();
     S.run = {
@@ -2775,10 +2792,10 @@
 
   function keyReady() {
     const p = activeProvider();
-    if (!p) return false;
-    if (p.type === "google") return !!p.key;
-    if (/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base)) return true;
-    return !!p.key;
+    if (p && p.key) return true;
+    if (p && p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base)) return true;
+    const stock = S.cfg && S.cfg.providers["stock-workshop"];
+    return !!(stock && stock.key);
   }
 
   function modelOptions() {
@@ -2820,8 +2837,9 @@
 
   function introHtml() {
     if (!keyReady()) {
-      return '<div class="ig-hint" style="margin-top:14px">Add a key in Settings → Provider.<br>Keys stay on this device; the old workshop key is not reused.</div>' +
-        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="settings" data-tab="provider">Add a key</button></div>';
+      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile. Use the Workshop\'s built-in key, or add your own in Settings.</div>' +
+        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="use-stock-key">Use Workshop stock key</button>' +
+        '<button type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
     }
     return '<div class="ig-hint">Describe the mod you want and send it. The AI writes it and you install it with one tap. Deep mode plans and reviews the file first.</div>';
   }
@@ -3616,6 +3634,20 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
+      "use-stock-key": safe(async () => {
+        const p = await ensureStockProfile();
+        if (!p || !p.key) return toast("Stock key", "Could not read the key from the Workshop script. Open the Workshop in the game first.", true);
+        S.cfg.providerId = p.id;
+        if (S.chat) {
+          S.chat.providerId = p.id;
+          if (!isStockModel(chatModel())) S.chat.model = p.model;
+        }
+        S.ui.status = "";
+        await saveConfig();
+        if (S.chat) await saveChat(S.chat);
+        renderChat();
+        toast("Workshop stock", "Using the Workshop's built-in key with its 15 models.");
+      }),
       "refresh-stock-key": safe(async () => {
         const p = await ensureStockProfile();
         toast("Stock key", p && p.key ? "Loaded from the Workshop script." : "Not found in the loaded Workshop script.");

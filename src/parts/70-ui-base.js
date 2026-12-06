@@ -230,10 +230,10 @@
 
   function keyReady() {
     const p = activeProvider();
-    if (!p) return false;
-    if (p.type === "google") return !!p.key;
-    if (/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base)) return true;
-    return !!p.key;
+    if (p && p.key) return true;
+    if (p && p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base)) return true;
+    const stock = S.cfg && S.cfg.providers["stock-workshop"];
+    return !!(stock && stock.key);
   }
 
   function modelOptions() {
@@ -275,8 +275,9 @@
 
   function introHtml() {
     if (!keyReady()) {
-      return '<div class="ig-hint" style="margin-top:14px">Add a key in Settings → Provider.<br>Keys stay on this device; the old workshop key is not reused.</div>' +
-        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="settings" data-tab="provider">Add a key</button></div>';
+      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile. Use the Workshop\'s built-in key, or add your own in Settings.</div>' +
+        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="use-stock-key">Use Workshop stock key</button>' +
+        '<button type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
     }
     return '<div class="ig-hint">Describe the mod you want and send it. The AI writes it and you install it with one tap. Deep mode plans and reviews the file first.</div>';
   }

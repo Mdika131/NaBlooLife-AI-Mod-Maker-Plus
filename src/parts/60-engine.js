@@ -16,6 +16,23 @@
     return (S.chat && S.chat.mode) || S.cfg.mode || "deep";
   }
 
+  /* If the chosen profile has no key but the Workshop's stock profile does,
+   * use that instead of failing. The key is read from the game at runtime. */
+  function ensureKeyedProvider() {
+    const current = activeProvider();
+    if (current && (current.key || (current.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(current.base)))) return current;
+    const stock = S.cfg.providers["stock-workshop"];
+    if (!stock || !stock.key) return current;
+    S.cfg.providerId = stock.id;
+    if (S.chat) {
+      S.chat.providerId = stock.id;
+      if (!isStockModel(chatModel())) S.chat.model = stock.model;
+    }
+    saveConfigSoon();
+    if (S.chat) saveChatSoon(S.chat);
+    return stock;
+  }
+
   function messageToNeutral(m, shortCode) {
     const out = { role: m.role, content: String(m.content || "") };
     if (m.role === "user") {
@@ -192,11 +209,11 @@
   }
 
   async function runTurn(chat, request) {
-    const p = activeProvider();
+    const p = ensureKeyedProvider();
     if (!p) throw new Error("No provider selected.");
     if (!p.model) throw new Error("Pick a model in Settings.");
     if (p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base) === false && !p.key) {
-      throw new Error("Add an API key in Settings. This add-on does not ship one.");
+      throw new Error("This profile needs an API key. Use the Workshop stock profile, or add your own key in Settings.");
     }
     const ctrl = new AbortController();
     S.run = {
