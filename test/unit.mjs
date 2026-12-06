@@ -1,0 +1,96 @@
+// Fast unit checks without a browser: run the built file in a tiny VM stub.
+// Usage: node test/unit.mjs
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+
+const root = path.resolve(import.meta.dirname, "..");
+const source = fs.readFileSync(path.join(root, "dist", "ai-mod-maker-plus.js"), "utf8");
+
+const el = () => ({
+  style: { setProperty() {}, removeProperty() {} },
+  classList: { add() {}, remove() {}, toggle() {} },
+  appendChild() {}, append() {}, remove() {}, addEventListener() {},
+  setAttribute() {}, dataset: {},
+});
+const documentStub = {
+  readyState: "loading",
+  addEventListener() {},
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: () => el(),
+  head: el(),
+  body: el(),
+};
+const sandbox = {
+  document: documentStub,
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  navigator: {},
+  console: { log() {}, warn() {} },
+  setTimeout, clearTimeout, setInterval, clearInterval,
+  AbortController, TextDecoder, TextEncoder, Blob, URL,
+  structuredClone, crypto: globalThis.crypto,
+  fetch: async () => { throw new Error("no network in unit test"); },
+};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(source, sandbox);
+
+const api = sandbox.window.AI_MOD_MAKER_PLUS;
+assert.ok(api && api.internals, "mod did not expose internals");
+const I = api.internals;
+
+assert.equal(I.extractCode("intro\n```js\nconst a = 1;\n```\noutro"), "const a = 1;");
+assert.equal(I.extractCode("no fence"), "");
+const split = I.splitAssistant("Hello\n```js\nsay('x');\n```\nBye");
+assert.equal(split.code, "say('x');");
+assert.ok(split.prose.includes("Hello") && split.prose.includes("Bye"));
+const partial = I.splitAssistant("Here:\n```js\n(() => {");
+assert.equal(partial.partial, true);
+
+assert.equal(I.jsonFromText('```json\n{"a":1}\n```').a, 1);
+assert.equal(I.jsonFromText("not json"), null);
+
+const safe = I.validateMod('(() => { "use strict"; if (typeof say === "function") say("hi"); })();');
+assert.equal(safe.ok, true, JSON.stringify(safe.issues));
+const bad = I.validateMod("eval('x'); fetch('https://x');");
+assert.equal(bad.ok, false);
+assert.ok(bad.issues.some((i) => /eval/.test(i.message)));
+
+const diff = I.summarizeDiff("a\nb\nc", "a\nb\nd");
+assert.equal(diff.added, 1);
+assert.equal(diff.removed, 1);
+
+const oa = I.toOpenAIMessages("SYS", [
+  { role: "user", content: "hi", images: ["data:image/jpeg;base64,AAA"] },
+  { role: "assistant", content: "", toolCalls: [{ id: "1", name: "t", args: { a: 1 } }] },
+  { role: "tool", toolCallId: "1", name: "t", content: "ok" },
+]);
+assert.equal(oa[0].role, "system");
+assert.equal(oa[1].content[1].type, "image_url");
+assert.equal(oa[2].tool_calls[0].function.name, "t");
+assert.equal(oa[3].role, "tool");
+
+const an = I.toAnthropicMessages([
+  { role: "assistant", content: "", toolCalls: [{ id: "1", name: "t", args: {} }] },
+  { role: "tool", toolCallId: "1", name: "t", content: "ok" },
+]);
+assert.equal(an[0].content[0].type, "tool_use");
+assert.equal(an[1].content[0].type, "tool_result");
+
+const gm = I.toGoogleMessages([
+  { role: "assistant", content: "", toolCalls: [{ id: "1", name: "t", args: {} }] },
+  { role: "tool", toolCallId: "1", name: "t", content: "ok" },
+]);
+assert.equal(gm[0].role, "model");
+assert.ok(gm[0].content[0].functionCall);
+assert.ok(gm[1].content[0].functionResponse);
+
+api.state.cfg = I.defaultConfig();
+const prompt = I.buildSystemPrompt({ goal: "x" }, [{ name: "tool1", description: "d" }]);
+assert.ok(prompt.includes("x") && prompt.includes("tool1") && !prompt.includes("{{API}}"));
+
+console.log("unit tests passed (" + fs.statSync(path.join(root, "dist", "ai-mod-maker-plus.js")).size + " bytes)");

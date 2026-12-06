@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Mod Maker+ — harness</title>
+<style>
+  body { margin:0; font:14px system-ui, sans-serif; background:#222; color:#eee; display:flex; gap:16px; padding:16px; }
+  #phone { width:390px; height:740px; position:relative; background:#000; border:8px solid #444; border-radius:28px; overflow:hidden; flex:none; }
+  #screen { position:absolute; inset:0; background:#111; display:none; color:#eee; }
+  #screen.open { display:flex; flex-direction:column; }
+  .s-head { display:flex; gap:10px; align-items:center; padding:10px 14px; border-bottom:1px solid #333; }
+  #sBack { cursor:pointer; }
+  #sTitle { font-size:15px; margin:0; flex:1; }
+  #sSub { padding:6px 14px; color:#888; }
+  #sList { flex:1; overflow-y:auto; }
+  .row { padding:13px 14px; border-bottom:1px solid #2b2b2b; display:flex; gap:10px; cursor:pointer; }
+  .row img { width:26px; height:26px; }
+  .row .t { flex:1; }
+  .row b { display:block; }
+  .row span { display:block; color:#999; font-size:12px; margin-top:3px; }
+  .sec { padding:10px 14px; color:#888; font-size:11px; text-transform:uppercase; }
+  #log { flex:1; min-width:420px; max-height:740px; overflow:auto; white-space:pre-wrap; background:#0b0b0b; padding:12px; border-radius:10px; font:12px/1.5 ui-monospace, monospace; }
+  .pass { color:#7ee2a8; } .fail { color:#ff8080; }
+</style>
+</head>
+<body>
+<div id="phone">
+  <div class="screen" id="screen">
+    <div class="s-head"><div id="sBack">←</div><h2 id="sTitle">MAIN MENU</h2></div>
+    <div class="s-sub" id="sSub">All</div>
+    <div class="s-list" id="sList"></div>
+  </div>
+</div>
+<pre id="log">Starting…\n</pre>
+<script>
+const logEl = document.getElementById("log");
+const sayLog = (line, ok) => {
+  logEl.textContent += line + "\n";
+  if (!ok) logEl.classList.add("fail");
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, label, timeout) {
+  const end = Date.now() + (timeout || 15000);
+  while (Date.now() < end) {
+    try { if (fn()) return true; } catch {}
+    await sleep(100);
+  }
+  throw new Error("timeout waiting for " + label);
+}
+const screen = document.getElementById("screen");
+const sList = document.getElementById("sList");
+const sTitle = document.getElementById("sTitle");
+const sBack = document.getElementById("sBack");
+window.BACK_ICON = "←";
+window.play = () => {};
+window.notice = (t, m) => sayLog("[notice] " + t + ": " + m, true);
+window.__installed = [];
+window.FL_MODS_USER = {
+  list: () => window.__installed,
+  add: (m) => { window.__installed.push(m); return "m" + window.__installed.length; },
+  inject: () => {}, setOn: () => {}, remove: () => {},
+};
+function openHome() {
+  sTitle.textContent = "WORKSHOP";
+  sList.innerHTML = '<div class="sec">Tools</div><div class="row" data-w="ai"><div class="t"><b>Make a mod</b><span>Chat with an AI</span></div></div>';
+  sList.querySelector('[data-w="ai"]').onclick = () => {
+    window.__stockOpened = true;
+    sTitle.textContent = "MAKE A MOD";
+    sList.innerHTML = "<div>stock screen</div>";
+  };
+  screen.classList.add("open");
+}
+window.FL_WORKSHOP = { open: openHome, api: { checkCode: () => "" } };
+window.openMainMenu = () => {
+  sTitle.textContent = "MAIN MENU";
+  sList.innerHTML = '<div class="sec">Custom Mods</div><div class="row" id="wsRow"><div class="t"><b>Workshop</b><span>Open</span></div></div>';
+  document.getElementById("wsRow").onclick = openHome;
+  screen.classList.add("open");
+};
+openMainMenu();
+openHome(); // start on Workshop > Make a mod, like the real flow
+
+const config = {
+  schema: 1,
+  providerId: "unorouter",
+  providers: {
+    unorouter: { id: "unorouter", name: "UnoRouter", type: "openai", base: "https://api.unorouter.com/v1", key: "test-key", model: "test-model", models: ["test-model"], headers: {} },
+  },
+  model: "test-model",
+  mode: "plan",
+  localTools: true,
+  autoApproveTools: true,
+  mcpServers: [{ id: "srv", name: "Test tools", url: "https://mcp.test/mcp", token: "", headers: {}, enabled: true, autoApprove: true, allowedTools: [], toolsCache: [] }],
+  rememberKeys: true,
+  migratedLegacy: true,
+  seenIntro: true,
+};
+
+function jsonResponse(obj) {
+  return new Response(JSON.stringify(obj), { status: 200, headers: { "content-type": "application/json" } });
+}
+function sseResponse(chunks) {
+  const enc = new TextEncoder();
+  return new Response(new ReadableStream({
+    start(c) {
+      for (const chunk of chunks) c.enqueue(enc.encode("data: " + JSON.stringify(chunk) + "\n\n"));
+      c.enqueue(enc.encode("data: [DONE]\n\n"));
+      c.close();
+    },
+  }), { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+let writerRound = 0;
+window.fetch = async (url, opts) => {
+  const u = String(url);
+  const body = opts && opts.body ? JSON.parse(opts.body) : {};
+  if (u.includes("/models")) return jsonResponse({ data: [{ id: "test-model" }] });
+  if (u.includes("mcp.test")) {
+    if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26" } });
+    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (body.method === "tools/list") return jsonResponse({
+      jsonrpc: "2.0", id: body.id,
+      result: { tools: [{ name: "game_api", description: "Look up game APIs", inputSchema: { type: "object", properties: { query: { type: "string" } } } }] },
+    });
+    if (body.method === "tools/call") return jsonResponse({
+      jsonrpc: "2.0", id: body.id,
+      result: { content: [{ type: "text", text: "state.money is the bank balance; state.cash is cash in hand." }] },
+    });
+  }
+  if (u.includes("/chat/completions")) {
+    const system = (body.messages[0] && body.messages[0].content) || "";
+    if (system.includes("planning stage")) {
+      return jsonResponse({ choices: [{ message: { content: JSON.stringify({
+        goal: "Say hi in the life log", requirements: ["one complete file"], apis: [{ name: "say", why: "writes the log" }], steps: ["guard say", "call say"], risks: [], openQuestions: [],
+      }) } }] });
+    }
+    writerRound++;
+    if (writerRound === 1) {
+      return sseResponse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: "call1", type: "function", function: { name: "mcp__srv__game_api", arguments: '{"query":"money"}' } }] } }] }]);
+    }
+    return sseResponse([{ choices: [{ delta: { content: 'Done here.\n```js\n(() => { "use strict"; if (typeof say === "function") say("hi"); })();\n```' } }] }]);
+  }
+  return jsonResponse({ error: "unexpected fetch " + u });
+};
+
+(async () => {
+  await new Promise((r) => {
+    const q = indexedDB.deleteDatabase("aipp-store");
+    q.onsuccess = q.onerror = q.onblocked = () => r();
+  });
+  localStorage.setItem("aipp-config", JSON.stringify(config));
+  const s = document.createElement("script");
+  s.src = "./ai-mod-maker-plus.js";
+  s.onerror = () => sayLog("FAIL: could not load the mod file", false);
+  document.head.appendChild(s);
+  try {
+    await waitFor(() => window.AI_MOD_MAKER_PLUS, "mod to load");
+    sayLog("[ok] mod loaded v" + window.AI_MOD_MAKER_PLUS.version);
+    await waitFor(() => document.querySelector('[data-w="ai"]'), "workshop row");
+    document.querySelector('[data-w="ai"]').click();
+    await waitFor(() => sTitle.textContent === "MAKE A MOD" && document.getElementById("aippIn"), "enhanced screen");
+    sayLog("[ok] existing Make a mod row opened the enhanced screen");
+    if (window.__stockOpened) throw new Error("stock screen also opened — the hook did not stop it");
+    sayLog("[ok] stock screen was not opened");
+
+    await waitFor(() => window.AI_MOD_MAKER_PLUS.state.mcp.get("srv") && window.AI_MOD_MAKER_PLUS.state.mcp.get("srv").status === "ready", "MCP connect", 10000);
+    sayLog("[ok] MCP server connected: " + window.AI_MOD_MAKER_PLUS.state.mcp.get("srv").tools.length + " tool(s)");
+
+    const inp = document.getElementById("aippIn");
+    inp.value = "Make a mod that says hi";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-aipp-act="send"]').click();
+    await waitFor(() => {
+      const msgs = (window.AI_MOD_MAKER_PLUS.state.chat.messages || []);
+      return msgs.some((m) => m.role === "assistant" && m.code);
+    }, "assistant reply with code", 20000);
+    const S = window.AI_MOD_MAKER_PLUS.state;
+    const a = S.chat.messages.filter((m) => m.role === "assistant").pop();
+    if (!a.code.includes('say("hi")')) throw new Error("unexpected code: " + a.code);
+    sayLog("[ok] code generated:\n" + a.code);
+    if (!a.plan || !a.plan.goal) throw new Error("no plan from CoT stage");
+    sayLog("[ok] CoT plan: " + a.plan.goal);
+    if (!a.toolLog || !a.toolLog.length) throw new Error("no MCP tool call in the log");
+    sayLog("[ok] MCP tool used: " + a.toolLog[0].name);
+    if (a.error) throw new Error("assistant error: " + a.errorText);
+    const install = document.querySelector('[data-aipp-act="install"]');
+    if (!install) throw new Error("no Install button");
+    install.click();
+    await sleep(150);
+    if (!window.__installed.length) throw new Error("install did not add a mod");
+    sayLog("[ok] Install added: " + window.__installed[0].name);
+    sayLog("ALL TESTS PASSED", true);
+  } catch (e) {
+    sayLog("FAIL: " + (e && e.message ? e.message : e), false);
+  }
+})();
+</script>
+</body>
+</html>

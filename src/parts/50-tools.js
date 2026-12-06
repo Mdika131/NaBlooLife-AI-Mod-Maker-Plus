@@ -1,0 +1,241 @@
+  /* ==========================================================================
+   * Tools — local helpers plus whatever the player connected over MCP.
+   * ========================================================================*/
+
+  function extractCode(text) {
+    const s = String(text == null ? "" : text);
+    const blocks = [...s.matchAll(/```(?:js|javascript)?\s*\n([\s\S]*?)```/gi)].map((m) => m[1].trim()).filter(Boolean);
+    if (blocks.length) return blocks.sort((a, b) => b.length - a.length)[0];
+    const trimmed = s.trim().replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
+    if (/^(?:\(\s*\)|function\s*\([^)]*\))\s*=>|^function\s*\(|^\(\(\s*\)/.test(trimmed) && trimmed.includes("{")) return trimmed;
+    return "";
+  }
+
+  function splitAssistant(text) {
+    const s = String(text == null ? "" : text);
+    const open = /```(?:js|javascript)?\s*\n/i.exec(s);
+    if (!open) return { prose: s.trim(), code: "", partial: false };
+    const close = s.indexOf("```", open.index + open[0].length);
+    if (close >= 0) {
+      const code = s.slice(open.index + open[0].length, close).trim();
+      const prose = s.slice(0, open.index) + "\n" + s.slice(close + 3);
+      return { prose: prose.trim().replace(/\n{3,}/g, "\n\n"), code, partial: false };
+    }
+    const rest = s.slice(open.index + open[0].length);
+    return { prose: s.slice(0, open.index).trim(), code: rest.trim(), partial: true };
+  }
+
+  function validateMod(code) {
+    const s = String(code == null ? "" : code);
+    const issues = [];
+    const add = (severity, message) => issues.push({ severity, message });
+    if (!s.trim()) add("high", "No code was produced.");
+    if (s.trim() && s.trim().length < 24) add("medium", "The file looks too short to be a working mod.");
+    if (!/^\s*\(?\s*(?:\(\s*\)\s*=>|function\s*\([^)]*\)\s*\{)/.test(s)) add("medium", "Wrap the mod in an IIFE: (() => { 'use strict'; ... })();");
+    if (!/['"]use strict['"]/.test(s)) add("low", "Missing 'use strict'.");
+    if (/\beval\s*\(/.test(s)) add("high", "Uses eval(). A mod must not run decoded or dynamic code.");
+    if (/new\s+Function\s*\(/.test(s)) add("high", "Uses new Function(). Same risk as eval.");
+    if (/document\.write\s*\(/.test(s)) add("high", "Uses document.write().");
+    if (/<script[^>]*\bsrc\s*=/i.test(s)) add("high", "Loads an external script.");
+    if (/\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/.test(s)) add("medium", "Makes a network request. Mods should not need one.");
+    if (/\bimport\s*\(/.test(s)) add("medium", "Uses dynamic import().");
+    if (/localStorage\s*\.\s*setItem\s*\(\s*["'](?!fl-mod-)/.test(s)) add("low", "localStorage keys should start with fl-mod-.");
+    if (!/typeof\s+[A-Za-z_$][\w$]*\s*(?:===|==)\s*['"]function['"]/.test(s)) add("low", "No typeof guards found for game globals.");
+    if (/state\.\w+\s*(?:\+\+|--|\+=|-=|\*=|\/=)/.test(s) && !/Math\.(?:max|min)\s*\(/.test(s)) add("low", "Changes state; clamp stat values to 0..100 with Math.max/Math.min.");
+    if (/```/.test(s)) add("medium", "The file still contains markdown backticks.");
+    if (s.length > 120000) add("low", "Very large file. Keep the mod under 300 lines unless asked.");
+    const high = issues.filter((i) => i.severity === "high").length;
+    return {
+      ok: high === 0,
+      issues,
+      stats: { chars: s.length, lines: s ? s.split("\n").length : 0, tokens: estimateTokens(s) },
+    };
+  }
+
+  function summarizeDiff(a, b) {
+    const A = String(a || "").split("\n");
+    const B = String(b || "").split("\n");
+    const result = { added: 0, removed: 0, sample: [] };
+    if (A.length * B.length > 4000000) {
+      const setA = new Set(A),
+        setB = new Set(B);
+      const add = A.filter((l) => !setB.has(l)).length;
+      const rem = B.filter((l) => !setA.has(l)).length;
+      result.added = add;
+      result.removed = rem;
+      result.sample = B.filter((l) => !setA.has(l) && l.trim()).slice(0, 6);
+      return result;
+    }
+    const n = A.length,
+      m = B.length;
+    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    let i = 0,
+      j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) {
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        result.removed++;
+        if (result.sample.length < 6 && A[i].trim()) result.sample.push("− " + A[i].trim().slice(0, 100));
+        i++;
+      } else {
+        result.added++;
+        if (result.sample.length < 6 && B[j].trim()) result.sample.push("+ " + B[j].trim().slice(0, 100));
+        j++;
+      }
+    }
+    while (i < n) {
+      result.removed++;
+      i++;
+    }
+    while (j < m) {
+      result.added++;
+      j++;
+    }
+    return result;
+  }
+
+  function readUserModCode(id) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => {
+        if (!settled) {
+          settled = true;
+          resolve(v);
+        }
+      };
+      try {
+        const req = indexedDB.open("fl-mods", 1);
+        req.onsuccess = () => {
+          const db = req.result;
+          try {
+            if (!db.objectStoreNames.contains("code")) return done(null);
+            const tx = db.transaction("code", "readonly");
+            const g = tx.objectStore("code").get(id);
+            tx.oncomplete = () => {
+              const v = g.result;
+              db.close();
+              done(typeof v === "string" ? v : null);
+            };
+            tx.onerror = () => (db.close(), done(null));
+          } catch {
+            db.close();
+            done(null);
+          }
+        };
+        req.onerror = () => done(null);
+        setTimeout(() => done(null), 3000);
+      } catch {
+        done(null);
+      }
+    });
+  }
+
+  const LOCAL_TOOLS = [
+    {
+      name: "game_api",
+      description: "Look up the verified NaBlooLife globals, functions and hook patterns. Pass a query like 'state', 'jCard' or 'yearly'. Returns the relevant cheat-sheet lines.",
+      parameters: { type: "object", properties: { query: { type: "string", description: "What to look up. Empty returns everything." } } },
+      async run(args) {
+        const q = String((args && args.query) || "").toLowerCase().trim();
+        if (!q) return { content: API_CHEATSHEET, isError: false };
+        const lines = API_CHEATSHEET.split("\n");
+        const hits = lines.filter((l) => l.toLowerCase().includes(q));
+        const context = hits.length
+          ? hits.slice(0, 20).join("\n")
+          : "No exact match for " + q + ". Only use APIs you are certain about; ask the player otherwise.\n\n" + API_CHEATSHEET.slice(0, 3000);
+        return { content: context, isError: false };
+      },
+    },
+    {
+      name: "validate_mod",
+      description: "Static-check a JavaScript mod before installing it. Reports eval/new Function, network calls, missing IIFE, unguarded globals and other issues. Does not run the code.",
+      parameters: { type: "object", properties: { code: { type: "string", description: "The complete mod file." } } },
+      async run(args) {
+        return { content: JSON.stringify(validateMod(args && args.code), null, 2), isError: false };
+      },
+    },
+    {
+      name: "list_installed_mods",
+      description: "List the mods installed on this device, with id, name, enabled state and size. No code is returned.",
+      parameters: { type: "object", properties: {} },
+      async run() {
+        const list = window.FL_MODS_USER && typeof FL_MODS_USER.list === "function" ? FL_MODS_USER.list() : [];
+        return {
+          content: JSON.stringify(list.map((m) => ({ id: m.id, name: m.name || "", enabled: m.enabled !== false, size: m.size || 0, url: m.src || "" })), null, 2),
+          isError: false,
+        };
+      },
+    },
+    {
+      name: "read_installed_mod",
+      description: "Read the saved code of one installed mod by id, so the model can extend or fix it. Only works for mods whose code is stored on the device.",
+      parameters: { type: "object", properties: { id: { type: "string", description: "The mod id from list_installed_mods." } } },
+      async run(args) {
+        const id = String((args && args.id) || "");
+        if (!id) return { content: "Missing id.", isError: true };
+        const list = window.FL_MODS_USER && typeof FL_MODS_USER.list === "function" ? FL_MODS_USER.list() : [];
+        const mod = list.find((m) => m.id === id);
+        const code = await readUserModCode(id);
+        if (!code) return { content: "No saved code for " + id + (mod && mod.src ? ". This mod loads from a URL." : "") + ".", isError: true };
+        return { content: truncate(code, 60000), isError: false };
+      },
+    },
+  ];
+
+  async function executeTool(name, args, signal) {
+    const meta = (S.toolMap && S.toolMap[name]) || null;
+    if (!meta) throw new Error("Unknown tool: " + name);
+    const safeArgs = isObj(args) ? args : {};
+    if (meta.kind === "local") {
+      const tool = LOCAL_TOOLS.find((t) => t.name === meta.localName);
+      if (!tool) throw new Error("Local tool missing: " + meta.localName);
+      return tool.run(safeArgs, signal);
+    }
+    const server = (S.cfg.mcpServers || []).find((s) => s.id === meta.serverId);
+    if (!server) throw new Error("MCP server for " + name + " was removed.");
+    const ok = await approveTool(server, meta.realName, safeArgs);
+    if (!ok) return { content: "The player declined this tool call.", isError: true };
+    const started = Date.now();
+    const result = await mcpCall(server, meta.realName, safeArgs);
+    result.ms = Date.now() - started;
+    result.label = meta.label;
+    return result;
+  }
+
+  function syntaxCheck(code) {
+    if (!window.FL_WORKSHOP || !window.FL_WORKSHOP.api || typeof window.FL_WORKSHOP.api.checkCode !== "function") return "";
+    try {
+      const err = window.FL_WORKSHOP.api.checkCode(code);
+      return typeof err === "string" ? err : "";
+    } catch (e) {
+      // A strict CSP can block new Function; that is not a code problem.
+      if (/unsafe eval|csp|content security/i.test(String((e && e.message) || e))) return "";
+      return "Could not check syntax: " + String((e && e.message) || e).slice(0, 160);
+    }
+  }
+
+  function installGeneratedMod(code, name) {
+    const check = validateMod(code);
+    if (!check.ok) {
+      const high = check.issues.filter((i) => i.severity === "high");
+      throw new Error("Unsafe code: " + (high[0] ? high[0].message : "check failed"));
+    }
+    const syntax = syntaxCheck(code);
+    if (syntax) throw new Error(syntax);
+    if (!window.FL_MODS_USER || typeof FL_MODS_USER.add !== "function") throw new Error("The mod system is not loaded.");
+    const clean = String(name || "AI mod").replace(/\s+/g, " ").slice(0, 44) || "AI mod";
+    const id = FL_MODS_USER.add({ name: clean, code, size: code.length, enabled: true, ai: true, aipp: true, added: Date.now() });
+    if (typeof FL_MODS_USER.inject === "function") FL_MODS_USER.inject({ id, name: clean, code });
+    return { id, name: clean };
+  }
+
+  function updateChatTitle(chat) {
+    if (!chat || !chat.titleAuto) return;
+    const first = (chat.messages || []).find((m) => m.role === "user" && String(m.content || "").trim());
+    if (!first) return;
+    chat.title = String(first.content).replace(/\s+/g, " ").slice(0, 48);
+  }
