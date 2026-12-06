@@ -13,7 +13,7 @@ Built and tested against the current NaBlooLife Overhaul Workshop
 |---|---|
 | Stock layout | Keeps the original DM-style chat: bubbles, avatar, timestamps, model picker, seven themes, wallpapers, emoji / file / photo / sticker bar. |
 | BYOK | 11 provider presets and unlimited provider profiles. Keys stay on the device; no key is shipped. |
-| Workshop stock | A separate, read-only profile uses the key the Workshop already ships with, read at runtime from the loaded game script. All 15 stock models work with no setup. |
+| Workshop stock | A separate, read-only profile uses the key the Workshop already ships with, read at runtime from the loaded game script. All 15 stock ids are listed; one (`deepseek-v4.1-flash:free`) is no longer in UnoRouter's public catalog, so pick another if it fails. |
 | Custom system prompt | Editable prompt with Balanced / Strict / UI-first / Minimal / Blank presets, saved presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}`. |
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans, reviews and thinking are shown as collapsible cards. |
 | MCP | Streamable HTTP servers, paginated `tools/list`, `tools/call`, approval prompts, tool logs. Built-in local tools for API lookup, validation and installed mods. |

@@ -7,6 +7,15 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.1.2] — 2026-12-06
+
+### Fixed
+
+- Restored `deepseek-v4.1-flash:free` to the Workshop stock list. It is not currently listed
+  by UnoRouter's public catalog, but it is kept because it is one of the game's stock ids.
+  Pick another stock model if that one fails.
+- The 1.1.1 release asset accidentally omitted that id; this release is the corrected one.
+
 ## [1.1.1] — 2026-12-06
 
 ### Changed
@@ -124,7 +133,8 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...v1.0.2

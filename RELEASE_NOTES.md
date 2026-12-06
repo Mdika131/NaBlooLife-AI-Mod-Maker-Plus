@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.1.1
+# Release notes — AI Mod Maker+ v1.1.2
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,16 +6,17 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.1.1
+### AI Mod Maker+ v1.1.2
 
-Model lists are no longer hardcoded, plus the resume feature and Gemini fixes.
+Model lists are no longer hardcoded, plus resume and the Gemini fixes.
 
 **Models**
 
 - **No non-stock model ids are bundled.** Every BYOK preset starts empty. Add a key, press
   **Fetch models**, and pick one — or type the id your provider documents.
-- Only the **Workshop stock** profile keeps its 15 explicit model ids, because that list is
-  part of the game.
+- The **Workshop stock** profile keeps the game's 15 ids, including
+  `deepseek-v4.1-flash:free`. UnoRouter's public catalog does not currently list that one;
+  pick another stock model if it fails.
 - A **Select a model…** placeholder and a Settings prompt appear when a profile has a key
   but no model yet.
 - Native Gemini thinking is no longer gated on a model-name check; it is applied when the
@@ -69,10 +70,10 @@ Unofficial add-on.
 
 ## Workshop / listing update
 
-**v1.1.1 — model lists + resume**
+**v1.1.2 — model lists + resume**
 
 - Removed all hardcoded non-stock model ids. Use Fetch models or type an id.
-- Workshop stock profile keeps the game's 15 models.
+- Workshop stock profile keeps the game's 15 models, including the old DeepSeek id.
 - Added **Continue** after a stop, timeout or reload.
 - Fixed Gemini 3 `thoughtSignature` tool calls.
 - Fixed Gemini `contents[].parts[]` payloads.
