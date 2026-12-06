@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.1.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -192,7 +192,7 @@
       name: "UnoRouter",
       type: "openai",
       base: "https://api.unorouter.com/v1",
-      model: "deepseek-v4.1-flash:free",
+      model: "",
       note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
       models: [],
     },
@@ -208,57 +208,57 @@
       name: "OpenAI",
       type: "openai",
       base: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      model: "",
       note: "Use a project key with a spending limit.",
-      models: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1", "o4-mini"],
+      models: [],
     },
     anthropic: {
       name: "Anthropic",
       type: "anthropic",
       base: "https://api.anthropic.com/v1",
-      model: "claude-sonnet-4-5",
+      model: "",
       note: "Browser calls need the direct-browser header, which this mod sends.",
-      models: ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"],
+      models: [],
     },
     google: {
       name: "Google Gemini",
       type: "google",
       base: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "",
       note: "Get a key from Google AI Studio. Browser requests are allowed.",
-      models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+      models: [],
     },
     groq: {
       name: "Groq",
       type: "openai",
       base: "https://api.groq.com/openai/v1",
-      model: "llama-3.3-70b-versatile",
+      model: "",
       note: "Fast, generous free tier.",
-      models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
+      models: [],
     },
     deepseek: {
       name: "DeepSeek",
       type: "openai",
       base: "https://api.deepseek.com/v1",
-      model: "deepseek-chat",
-      note: "Cheap. Use deepseek-reasoner for native reasoning.",
-      models: ["deepseek-chat", "deepseek-reasoner"],
+      model: "",
+      note: "Cheap models; pick a reasoning model if you want native reasoning.",
+      models: [],
     },
     mistral: {
       name: "Mistral",
       type: "openai",
       base: "https://api.mistral.ai/v1",
-      model: "mistral-large-latest",
+      model: "",
       note: "",
-      models: ["mistral-large-latest", "mistral-small-latest"],
+      models: [],
     },
     ollama: {
       name: "Ollama (local)",
       type: "openai",
       base: "http://localhost:11434/v1",
-      model: "llama3.2",
+      model: "",
       note: "Start Ollama with OLLAMA_ORIGINS set to the game origin so the browser can call it.",
-      models: ["llama3.2", "qwen3:8b", "gemma3:4b"],
+      models: [],
     },
     lmstudio: {
       name: "LM Studio (local)",

@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.1.0
+# Release notes — AI Mod Maker+ v1.1.1
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,36 +6,42 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.1.0
+### AI Mod Maker+ v1.1.1
 
-This release adds **resume**, plus the Gemini tool-call fixes from 1.0.2.
+Model lists are no longer hardcoded, plus the resume feature and Gemini fixes.
 
-**Resume where it left off**
+**Models**
 
-A long mod generation can stop for many reasons: a dropped connection, a provider timeout, a
-reload, or pressing Stop. The add-on now checkpoints the plan, tool results, extracted code,
-review and repair stage.
+- **No non-stock model ids are bundled.** Every BYOK preset starts empty. Add a key, press
+  **Fetch models**, and pick one — or type the id your provider documents.
+- Only the **Workshop stock** profile keeps its 15 explicit model ids, because that list is
+  part of the game.
+- A **Select a model…** placeholder and a Settings prompt appear when a profile has a key
+  but no model yet.
+- Native Gemini thinking is no longer gated on a model-name check; it is applied when the
+  **Native reasoning** setting is on and can be turned off if a model rejects it.
 
-- A **Continue** banner appears with the saved stage and time.
-- Continue retries only the unfinished step. The plan and tool results are kept.
-- **Discard** throws the checkpoint away.
-- Checkpoints are stored in IndexedDB with the chat, so they survive a full game reload.
-- Sending a new message clears an old checkpoint, so requests never mix.
+**Resume**
+
+- A long generation can stop from a dropped connection, timeout, reload or Stop.
+- The plan, tool results, extracted code, review and repair stage are checkpointed.
+- A **Continue** banner resumes only the unfinished step; **Discard** throws it away.
+- Checkpoints live in IndexedDB with the chat and survive a full reload.
+- Sending a new message clears an old checkpoint.
 
 **Gemini**
 
-- Gemini 3 tool calls now work: the required `thoughtSignature` is kept through the tool loop
-  and echoed back with the function-call part.
+- Gemini 3 tool calls preserve the required `thoughtSignature`.
 - Gemini requests use `contents[].parts[]` (the earlier `Unknown name "content"` 400 is fixed).
 
 **Also in this build**
 
-- Composer keeps focus and drafts while the AI streams.
+- Composer keeps focus and drafts while streaming.
 - Chat scroll stays where you are reading.
 - Syntax errors and high-severity findings trigger repair.
 - Unchecking every MCP tool blocks that server.
 - Browse models button; image-generator models filtered.
-- Themed scrollbars and the stock layout, themes and wallpapers.
+- Themed scrollbars, stock layout, themes and wallpapers.
 
 **Install**
 
@@ -63,10 +69,12 @@ Unofficial add-on.
 
 ## Workshop / listing update
 
-**v1.1.0 — resume + Gemini fixes**
+**v1.1.1 — model lists + resume**
 
-- Added **Continue** after a stop, timeout or reload. Saves the plan, tool results and code.
-- Fixed Gemini 3 tool calls by preserving `thoughtSignature`.
+- Removed all hardcoded non-stock model ids. Use Fetch models or type an id.
+- Workshop stock profile keeps the game's 15 models.
+- Added **Continue** after a stop, timeout or reload.
+- Fixed Gemini 3 `thoughtSignature` tool calls.
 - Fixed Gemini `contents[].parts[]` payloads.
 - Composer keeps focus and drafts while streaming.
 - Chat scroll stays where you are reading.

@@ -61,6 +61,15 @@ No dependencies. Node 20+ for `import.meta.dirname`.
   written into source, `dist`, docs, exports, or storage.
 - User keys stay in IndexedDB. Exports strip keys and tokens by default.
 
+### Do not hardcode models
+
+- `STOCK_MODELS` is the only allowed model list. It mirrors the 15 ids shipped by the game's
+  Workshop.
+- Every BYOK provider preset must start with `model: ""` and `models: []`. Models come from
+  `fetchModels()` or from the player typing an id.
+- Do not add provider-specific default model ids or model-name checks. Capability settings
+  must be opt-in (for example native reasoning), not keyed to a model name.
+
 ### Keep the stock experience
 
 - Do not add a new Main Menu row. The existing `[data-w="ai"]` row must open this maker via

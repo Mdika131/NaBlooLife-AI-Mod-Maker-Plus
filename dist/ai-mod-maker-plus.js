@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.1.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -192,7 +192,7 @@
       name: "UnoRouter",
       type: "openai",
       base: "https://api.unorouter.com/v1",
-      model: "deepseek-v4.1-flash:free",
+      model: "",
       note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
       models: [],
     },
@@ -208,57 +208,57 @@
       name: "OpenAI",
       type: "openai",
       base: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      model: "",
       note: "Use a project key with a spending limit.",
-      models: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1", "o4-mini"],
+      models: [],
     },
     anthropic: {
       name: "Anthropic",
       type: "anthropic",
       base: "https://api.anthropic.com/v1",
-      model: "claude-sonnet-4-5",
+      model: "",
       note: "Browser calls need the direct-browser header, which this mod sends.",
-      models: ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"],
+      models: [],
     },
     google: {
       name: "Google Gemini",
       type: "google",
       base: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "",
       note: "Get a key from Google AI Studio. Browser requests are allowed.",
-      models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+      models: [],
     },
     groq: {
       name: "Groq",
       type: "openai",
       base: "https://api.groq.com/openai/v1",
-      model: "llama-3.3-70b-versatile",
+      model: "",
       note: "Fast, generous free tier.",
-      models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
+      models: [],
     },
     deepseek: {
       name: "DeepSeek",
       type: "openai",
       base: "https://api.deepseek.com/v1",
-      model: "deepseek-chat",
-      note: "Cheap. Use deepseek-reasoner for native reasoning.",
-      models: ["deepseek-chat", "deepseek-reasoner"],
+      model: "",
+      note: "Cheap models; pick a reasoning model if you want native reasoning.",
+      models: [],
     },
     mistral: {
       name: "Mistral",
       type: "openai",
       base: "https://api.mistral.ai/v1",
-      model: "mistral-large-latest",
+      model: "",
       note: "",
-      models: ["mistral-large-latest", "mistral-small-latest"],
+      models: [],
     },
     ollama: {
       name: "Ollama (local)",
       type: "openai",
       base: "http://localhost:11434/v1",
-      model: "llama3.2",
+      model: "",
       note: "Start Ollama with OLLAMA_ORIGINS set to the game origin so the browser can call it.",
-      models: ["llama3.2", "qwen3:8b", "gemma3:4b"],
+      models: [],
     },
     lmstudio: {
       name: "LM Studio (local)",
@@ -780,7 +780,10 @@
     const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
     if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
       S.cfg.providerId = "stock-workshop";
-      if (S.chat) S.chat.providerId = "stock-workshop";
+      if (S.chat) {
+        S.chat.providerId = "stock-workshop";
+        if (!S.chat.model) S.chat.model = p.model;
+      }
     }
     await saveConfig();
     return p;
@@ -1677,7 +1680,7 @@
     };
     if (o.system) body.systemInstruction = { parts: [{ text: String(o.system) }] };
     if (o.tools && o.tools.length) body.tools = [{ functionDeclarations: toolDefsGoogle(o.tools) }];
-    if (S.cfg.nativeReasoning && /gemini-2\.5/.test(model)) {
+    if (S.cfg.nativeReasoning) {
       body.generationConfig.thinkingConfig = { includeThoughts: true, thinkingBudget: Math.min(8192, Math.floor(body.generationConfig.maxOutputTokens / 2)) };
     }
     // The JSON-only instruction lives in the prompt; some Gemini models reject
@@ -3053,10 +3056,9 @@
 
   function keyReady() {
     const p = activeProvider();
-    if (p && p.key) return true;
-    if (p && p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base)) return true;
-    const stock = S.cfg && S.cfg.providers["stock-workshop"];
-    return !!(stock && stock.key);
+    if (!p) return false;
+    if (p.key) return true;
+    return p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base);
   }
 
   function modelOptions() {
@@ -3064,8 +3066,9 @@
     const own = (p && p.models ? p.models : []).filter(isChatModel);
     const ids = p && p.stockKey ? STOCK_MODELS.slice() : [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
-    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + ids.map(opt).join("") + "</optgroup>";
-    return '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
+    const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
+    if (p && p.stockKey) return '<optgroup label="Workshop stock models">' + placeholder + ids.map(opt).join("") + "</optgroup>";
+    return placeholder + '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
   }
 
   const svgIcon = (paths) =>
@@ -3097,11 +3100,20 @@
     ].join("");
   }
 
+  function modelReady() {
+    const p = activeProvider();
+    return !!(chatModel() || (p && p.model));
+  }
+
   function introHtml() {
     if (!keyReady()) {
       return '<div class="ig-hint" style="margin-top:14px">No key on the active profile. Use the Workshop\'s built-in key, or add your own in Settings.</div>' +
         '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="use-stock-key">Use Workshop stock key</button>' +
         '<button type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
+    }
+    if (!modelReady()) {
+      return '<div class="ig-hint" style="margin-top:14px">No model selected. Fetch the provider\'s models, or type a model id in Settings.</div>' +
+        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="settings" data-tab="provider">Choose a model</button></div>';
     }
     return '<div class="ig-hint">Describe the mod you want and send it. The AI writes it and you install it with one tap. Deep mode plans and reviews the file first.</div>';
   }
@@ -3576,6 +3588,7 @@
     out.push('<datalist id="aippModels">' + datalist + "</datalist>");
     out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="models">Browse models</button></div>');
     if (!stock) {
+      out.push('<p class="aipp-hint">No model list is bundled. Add the key, press <b>Fetch models</b>, then pick one.</p>');
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
       out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
         '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +

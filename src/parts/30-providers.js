@@ -493,7 +493,7 @@
     };
     if (o.system) body.systemInstruction = { parts: [{ text: String(o.system) }] };
     if (o.tools && o.tools.length) body.tools = [{ functionDeclarations: toolDefsGoogle(o.tools) }];
-    if (S.cfg.nativeReasoning && /gemini-2\.5/.test(model)) {
+    if (S.cfg.nativeReasoning) {
       body.generationConfig.thinkingConfig = { includeThoughts: true, thinkingBudget: Math.min(8192, Math.floor(body.generationConfig.maxOutputTokens / 2)) };
     }
     // The JSON-only instruction lives in the prompt; some Gemini models reject

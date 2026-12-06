@@ -61,6 +61,12 @@ assert.equal(I.isChatModel("gpt-image-1"), false);
 assert.equal(I.isChatModel("black-forest-labs/flux-dev"), false);
 assert.equal(I.isChatModel("stability-ai/stable-diffusion-xl"), false);
 
+for (const [id, p] of Object.entries(I.PROVIDER_PRESETS)) {
+  assert.equal(p.model, "", id + " must not hardcode a model");
+  assert.equal(p.models.length, 0, id + " must not hardcode a model list");
+}
+assert.equal(I.STOCK_MODELS.length, 15, "stock list stays explicit");
+
 const safe = I.validateMod('(() => { "use strict"; if (typeof say === "function") say("hi"); })();');
 assert.equal(safe.ok, true, JSON.stringify(safe.issues));
 const bad = I.validateMod("eval('x'); fetch('https://x');");

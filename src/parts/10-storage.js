@@ -257,7 +257,10 @@
     const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
     if (key && !hadAnyKey && S.cfg.providerId === "unorouter") {
       S.cfg.providerId = "stock-workshop";
-      if (S.chat) S.chat.providerId = "stock-workshop";
+      if (S.chat) {
+        S.chat.providerId = "stock-workshop";
+        if (!S.chat.model) S.chat.model = p.model;
+      }
     }
     await saveConfig();
     return p;

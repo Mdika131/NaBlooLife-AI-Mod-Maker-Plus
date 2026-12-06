@@ -56,6 +56,10 @@ Each profile has its own name, key, base URL, model, and headers. Add as many as
 (two OpenRouter keys, a work and personal account, a local Ollama server, …) and switch
 between them. UnoRouter and the Workshop stock profile are intentionally separate.
 
+No non-stock model ids are bundled. After adding a key, press **Fetch models** and pick one,
+or type the id your provider documents. Only the Workshop stock profile keeps an explicit
+model list, because that list is part of the game.
+
 ## Reasoning modes
 
 - **Fast** — one call. Cheapest, least reliable.

@@ -7,6 +7,19 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-12-06
+
+### Changed
+
+- **No non-stock model ids are hardcoded.** Every BYOK preset now starts with an empty
+  model field and an empty model list. Use **Fetch models** or type the id returned by the
+  provider. Only the Workshop stock profile keeps its explicit 15-model list, because that
+  list belongs to the game.
+- Added a **Select a model…** placeholder and a Settings prompt when a profile has a key but
+  no model yet.
+- Removed the model-name check for Gemini native thinking; the setting is now applied
+  whenever native reasoning is enabled, and can be turned off if a model rejects it.
+
 ## [1.1.0] — 2026-12-06
 
 ### Added
@@ -111,7 +124,8 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.0...v1.0.1
