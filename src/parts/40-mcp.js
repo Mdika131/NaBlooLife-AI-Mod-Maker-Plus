@@ -5,6 +5,7 @@
    * ========================================================================*/
 
   const MCP_VERSION = "2025-03-26";
+  const NO_TOOLS = "__none__";
 
   function mcpState(server) {
     let st = S.mcp.get(server.id);
@@ -172,6 +173,7 @@
       const st = mcpState(server);
       if (st.status !== "ready") continue;
       for (const tool of st.tools) {
+        if (server.allowedTools.includes(NO_TOOLS)) continue;
         if (server.allowedTools.length && !server.allowedTools.includes(tool.name)) continue;
         const safeBase = "mcp__" + slug(server.id) + "__" + slug(tool.name);
         add(safeBase, {

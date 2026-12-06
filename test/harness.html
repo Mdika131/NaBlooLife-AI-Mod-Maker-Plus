@@ -143,9 +143,29 @@ window.fetch = async (url, opts) => {
 };
 
 (async () => {
-  await new Promise((r) => {
-    const q = indexedDB.deleteDatabase("aipp-store");
-    q.onsuccess = q.onerror = q.onblocked = () => r();
+  await new Promise((resolve) => {
+    const q = indexedDB.open("aipp-store", 1);
+    q.onupgradeneeded = () => {
+      const db = q.result;
+      if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      if (!db.objectStoreNames.contains("chats")) db.createObjectStore("chats", { keyPath: "id" });
+    };
+    q.onsuccess = () => {
+      const db = q.result;
+      try {
+        const tx = db.transaction(["kv", "chats"], "readwrite");
+        tx.objectStore("kv").clear();
+        tx.objectStore("chats").clear();
+        tx.oncomplete = tx.onerror = tx.onabort = () => {
+          db.close();
+          resolve();
+        };
+      } catch {
+        db.close();
+        resolve();
+      }
+    };
+    q.onerror = q.onblocked = () => resolve();
   });
   localStorage.setItem("aipp-config", JSON.stringify(config));
   const s = document.createElement("script");
@@ -189,6 +209,17 @@ window.fetch = async (url, opts) => {
     await sleep(150);
     if (!window.__installed.length) throw new Error("install did not add a mod");
     sayLog("[ok] Install added: " + window.__installed[0].name);
+
+    const beforeInput = document.getElementById("aippIn");
+    beforeInput.focus();
+    beforeInput.value = "keep this draft";
+    beforeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    window.AI_MOD_MAKER_PLUS.open();
+    await sleep(500);
+    const afterInput = document.getElementById("aippIn");
+    if (afterInput !== beforeInput) throw new Error("composer was rebuilt during a normal render");
+    if (afterInput.value !== "keep this draft") throw new Error("composer lost the draft");
+    sayLog("[ok] composer survives a re-render and keeps the draft");
     sayLog("ALL TESTS PASSED", true);
   } catch (e) {
     sayLog("FAIL: " + (e && e.message ? e.message : e), false);

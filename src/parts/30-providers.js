@@ -184,6 +184,15 @@
     else out.push({ role, content: blocks });
   }
 
+  /* Google uses `parts`, not `content`. Keeping this separate from
+   * mergeContent() is what the Gemini 400 was about. */
+  function mergeParts(out, role, parts) {
+    if (!parts.length) return;
+    const last = out[out.length - 1];
+    if (last && last.role === role && Array.isArray(last.parts)) last.parts.push(...parts);
+    else out.push({ role, parts });
+  }
+
   function toAnthropicMessages(messages) {
     const out = [];
     const list = messages || [];
@@ -234,12 +243,12 @@
         for (const img of (m.images || []).map(dataUrlParts).filter(Boolean)) {
           parts.push({ inlineData: { mimeType: img.mime, data: img.data } });
         }
-        mergeContent(out, "user", parts);
+        mergeParts(out, "user", parts);
       } else if (m.role === "assistant") {
         const parts = [];
         if (m.content) parts.push({ text: String(m.content) });
         for (const tc of m.toolCalls || []) parts.push({ functionCall: { name: tc.name, args: isObj(tc.args) ? tc.args : {} } });
-        mergeContent(out, "model", parts);
+        mergeParts(out, "model", parts);
       } else if (m.role === "tool") {
         const parts = [];
         let j = i;
@@ -248,7 +257,7 @@
           parts.push({ functionResponse: { name: t.name || "tool", response: { result: truncate(String(t.content || ""), MAX_TOOL_RESULT) } } });
           j++;
         }
-        mergeContent(out, "user", parts);
+        mergeParts(out, "user", parts);
         i = j - 1;
       }
     }

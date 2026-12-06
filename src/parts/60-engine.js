@@ -255,7 +255,7 @@
             code = fixed;
             review.fixed = true;
           }
-        } else if (review.verdict === "fix" && review.issues.length) {
+        } else if ((review.verdict === "fix" || staticCheck.issues.some((i) => i.severity === "high")) && review.issues.length) {
           setStage("repair");
           const repaired = await repairStage(p, code, review.issues, ctrl.signal);
           if (repaired) {
@@ -329,6 +329,7 @@
     updateChatTitle(chat);
     await saveChat(chat);
     S.view = "chat";
+    S.ui.chatStick = true;
     renderChat();
     await runTurn(chat, content);
   }

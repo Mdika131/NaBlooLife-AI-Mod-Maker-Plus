@@ -189,6 +189,7 @@
     }
     out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
     out.push('<datalist id="aippModels">' + datalist + "</datalist>");
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="models">Browse models</button></div>');
     if (!stock) {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
       out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
@@ -400,7 +401,7 @@
       '<p class="aipp-hint">A browser can only reach servers that allow CORS from ' + esc(host()) + ". Tools are shown to the model only after a successful connect.</p>",
       "</div>",
       tools.length
-        ? '<div class="aipp-card"><b>Tools</b><p>Leave every box unchecked to allow all tools.</p>' +
+        ? '<div class="aipp-card"><b>Tools</b><p>Checked tools are allowed. Uncheck all to block this server. A newly connected server starts with all tools allowed.</p>' +
           tools.map((t) => '<label class="aipp-check"><input type="checkbox" data-aipp-change="mcpTool" data-tool="' + esc(t.name) + '"' + ((!allowed.length || allowed.includes(t.name)) ? " checked" : "") + "><span>" + esc(t.name) + " — " + esc(String(t.description || "").slice(0, 90)) + "</span></label>").join("") +
           "</div>"
         : "",
@@ -463,6 +464,10 @@
     document.addEventListener("click", handleClick);
     list.addEventListener("change", handleChange);
     list.addEventListener("input", handleInput);
+    list.addEventListener("scroll", () => {
+      if (S.view !== "chat" || S.ui.rendering) return;
+      S.ui.chatStick = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
+    }, { passive: true });
   }
 
   function safe(fn) {
@@ -500,10 +505,14 @@
       "set-mode": () => setMode(b.dataset.mode),
       newchat: safe(async () => {
         await createChat();
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "new-chat": safe(async () => {
         await createChat();
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "theme-panel": () => {
@@ -549,6 +558,8 @@
         const c = await getChat(id);
         if (!c) return toast("Chat", "That chat is gone.");
         S.chat = c;
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "del-chat": safe(async () => {
@@ -812,7 +823,8 @@
           saveChatSoon(S.chat);
         }
         saveConfigSoon();
-        renderSettings();
+        if (S.view === "models") renderModels();
+        else renderSettings();
       } else if (what === "preset") {
         const p = presetById(t.value);
         S.cfg.systemPromptPreset = p.id;
@@ -844,9 +856,11 @@
         const s = d && S.cfg.mcpServers.find((x) => x.id === d.id);
         if (!s) return;
         const name = t.dataset.tool;
-        const set = new Set(s.allowedTools || []);
+        const st = mcpState(s);
+        const all = st.tools.map((x) => x.name);
+        const set = new Set(s.allowedTools.length ? s.allowedTools.filter((x) => x !== NO_TOOLS) : all);
         t.checked ? set.add(name) : set.delete(name);
-        s.allowedTools = [...set];
+        s.allowedTools = set.size ? [...set] : [NO_TOOLS];
         saveConfigSoon();
       }
       return;

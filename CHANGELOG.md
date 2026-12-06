@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1
+
+- Fix Gemini requests: `contents[]` now uses `parts[]` instead of `content[]` (the 400
+  "Unknown name content" error).
+- Fix the composer being rebuilt on every streaming tick, which dropped focus and the draft.
+- Preserve the scroll position when the player scrolls up during a stream.
+- Provider changes in the model picker stay in the picker.
+- Static high-severity findings and syntax errors now trigger the repair stage even if the
+  reviewer says pass.
+- Add the missing **Browse models** button.
+- Unchecking every MCP tool now blocks that server's tools instead of allowing all.
+- Filter `gpt-image-*` alongside the other image generators.
+
 ## 1.0.0
 
 First public release.

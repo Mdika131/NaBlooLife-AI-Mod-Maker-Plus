@@ -57,6 +57,7 @@ assert.equal(I.jsonFromText("not json"), null);
 assert.ok(I.isChatModel("gemini-3.6-flash"));
 assert.ok(I.isChatModel("gpt-4o-vision")); // image-to-text stays
 assert.equal(I.isChatModel("dall-e-3"), false);
+assert.equal(I.isChatModel("gpt-image-1"), false);
 assert.equal(I.isChatModel("black-forest-labs/flux-dev"), false);
 assert.equal(I.isChatModel("stability-ai/stable-diffusion-xl"), false);
 
@@ -65,6 +66,10 @@ assert.equal(safe.ok, true, JSON.stringify(safe.issues));
 const bad = I.validateMod("eval('x'); fetch('https://x');");
 assert.equal(bad.ok, false);
 assert.ok(bad.issues.some((i) => /eval/.test(i.message)));
+
+sandbox.window.FL_WORKSHOP = { api: { checkCode: (c) => (c.includes("@@bad@@") ? "The code has a syntax error: test marker" : "") } };
+const syn = I.validateMod('(() => { "use strict"; @@bad@@ })();');
+assert.ok(syn.issues.some((i) => i.severity === "high" && /syntax error/.test(i.message)), "syntax errors become high issues");
 
 const diff = I.summarizeDiff("a\nb\nc", "a\nb\nd");
 assert.equal(diff.added, 1);
@@ -88,12 +93,18 @@ assert.equal(an[0].content[0].type, "tool_use");
 assert.equal(an[1].content[0].type, "tool_result");
 
 const gm = I.toGoogleMessages([
+  { role: "user", content: "first" },
+  { role: "user", content: "second" },
   { role: "assistant", content: "", toolCalls: [{ id: "1", name: "t", args: {} }] },
   { role: "tool", toolCallId: "1", name: "t", content: "ok" },
 ]);
-assert.equal(gm[0].role, "model");
-assert.ok(gm[0].content[0].functionCall);
-assert.ok(gm[1].content[0].functionResponse);
+assert.equal(gm[0].role, "user");
+assert.ok(Array.isArray(gm[0].parts), "Google contents must use parts");
+assert.equal(gm[0].content, undefined, "Google contents must not use content");
+assert.equal(gm[0].parts.length, 2, "consecutive user messages merge into parts");
+assert.equal(gm[1].role, "model");
+assert.ok(gm[1].parts[0].functionCall);
+assert.ok(gm[2].parts[0].functionResponse);
 
 api.state.cfg = I.defaultConfig();
 const prompt = I.buildSystemPrompt({ goal: "x" }, [{ name: "tool1", description: "d" }]);

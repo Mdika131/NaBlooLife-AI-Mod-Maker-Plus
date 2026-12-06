@@ -198,6 +198,18 @@
   function unmountComposer() {
     const h = $("aippHost");
     if (h) h.remove();
+    S.ui.composerSig = "";
+  }
+
+  function composerSignature() {
+    const atts = (S.ui.atts || []).map((a) => a.k + ":" + (a.name || "") + ":" + (a.data ? a.data.length : (a.text || "").length)).join("|");
+    return [atts, S.ui.aiPanel || "", S.run ? 1 : 0, S.ui.aiWp || "", S.cfg ? S.cfg.theme : ""].join("~");
+  }
+
+  function syncComposerSpacer() {
+    const host = $("aippHost");
+    const sp = $("aippSpacer");
+    if (host && sp) sp.style.height = host.offsetHeight + 8 + "px";
   }
 
   function setHead(title) {
@@ -222,6 +234,8 @@
     }
     S.view = "chat";
     S.ui.mcpEdit = null;
+    S.ui.chatRendered = false;
+    S.ui.chatStick = true;
     renderChat();
   }
 
@@ -454,19 +468,31 @@
     ].join("");
   }
 
-  function mountComposer() {
-    unmountComposer();
+  function mountComposer(force) {
     if (S.view !== "chat") return;
-    const host = document.createElement("div");
-    host.id = "aippHost";
-    host.className = "aipp-host";
-    host.innerHTML = composerHtml();
-    gameScreen().appendChild(host);
-    const inp = $("aippIn", host);
+    const host = $("aippHost");
+    const sig = composerSignature();
+    if (host && !force && S.ui.composerSig === sig) {
+      syncComposerSpacer();
+      return;
+    }
+    const hadFocus = !!host && host.contains(document.activeElement);
+    const old = $("aippIn", host || document);
+    const selStart = old && typeof old.selectionStart === "number" ? old.selectionStart : null;
+    const selEnd = old && typeof old.selectionEnd === "number" ? old.selectionEnd : null;
+    if (host) host.remove();
+    S.ui.composerSig = sig;
+    const el = document.createElement("div");
+    el.id = "aippHost";
+    el.className = "aipp-host";
+    el.innerHTML = composerHtml();
+    gameScreen().appendChild(el);
+    const inp = $("aippIn", el);
     if (inp) {
       const grow = () => {
         inp.style.height = "auto";
         inp.style.height = Math.max(26, Math.min(inp.scrollHeight, 110)) + "px";
+        syncComposerSpacer();
       };
       grow();
       inp.oninput = () => {
@@ -479,9 +505,14 @@
           sendFromComposer();
         }
       };
+      if (hadFocus) {
+        try {
+          inp.focus();
+          if (selStart != null) inp.setSelectionRange(selStart, selEnd);
+        } catch {}
+      }
     }
-    const sp = $("aippSpacer");
-    if (sp) sp.style.height = host.offsetHeight + 8 + "px";
+    syncComposerSpacer();
   }
 
   function sendFromComposer() {
@@ -508,10 +539,17 @@
     applyTheme();
     setHead("MAKE A MOD");
     S.view = "chat";
+    const chatId = S.chat ? S.chat.id : "";
+    const switched = chatId !== S.ui.lastChatId;
+    S.ui.lastChatId = chatId;
+    const prevTop = list.scrollTop;
+    const follow = switched || !S.ui.chatRendered || S.ui.chatStick;
     const msgs = S.chat ? S.chat.messages || [] : [];
     const bg = wallpaperSrc(S.ui.aiWp)
       ? ' style="background:linear-gradient(' + (igLight() ? "rgba(255,255,255,.6),rgba(255,255,255,.6)" : "rgba(0,0,0,.4),rgba(0,0,0,.4)") + '),url(' + esc(wallpaperSrc(S.ui.aiWp)) + ') center/cover"'
       : "";
+    S.ui.chatRendered = true;
+    S.ui.rendering = true;
     list.innerHTML = [
       '<div class="ig" style="' + igVars() + '">',
       headerHtml(),
@@ -523,6 +561,9 @@
     openScreen();
     mountComposer();
     mountToast();
-    list.scrollTop = list.scrollHeight;
+    list.scrollTop = follow ? list.scrollHeight : prevTop;
     setStatus(S.ui.status || "");
+    requestAnimationFrame(() => {
+      S.ui.rendering = false;
+    });
   }

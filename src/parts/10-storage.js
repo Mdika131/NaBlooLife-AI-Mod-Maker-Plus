@@ -143,9 +143,10 @@
 
   let saveChatTimer = 0;
   function saveChatSoon(chat) {
+    const target = chat || S.chat;
     clearTimeout(saveChatTimer);
     saveChatTimer = setTimeout(() => {
-      if (S.chat) saveChat(S.chat).catch(() => {});
+      if (target) saveChat(target).catch(() => {});
     }, 350);
   }
 

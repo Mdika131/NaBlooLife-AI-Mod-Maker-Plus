@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.0.0";
+  const VERSION = "1.0.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -379,7 +379,7 @@
 
   /* Chat-only. Vision / image-to-text models stay available; pure image
    * generators are filtered out of every model list. */
-  const IMAGE_GEN_RE = /(dall[-_]?e|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
+  const IMAGE_GEN_RE = /(dall[-_]?e|gpt[-_]?image|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
   const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
 
   /* Several profiles can share one preset: two OpenRouter keys, a work key
@@ -449,6 +449,11 @@
       atts: [],
       aiPanel: null,
       aiWp: "",
+      composerSig: "",
+      chatStick: true,
+      chatRendered: false,
+      rendering: false,
+      lastChatId: "",
       tab: "provider",
       newPreset: "openrouter",
       modelSheet: false,

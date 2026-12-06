@@ -213,6 +213,15 @@ http.createServer(async (req, res) => {
     return r.json ? json(res, r.json) : sse(res, r.chunks);
   }
   if (pathname.startsWith("/mock/google/v1beta/models/")) {
+    const bad = (body.contents || []).find((c) => !c || !Array.isArray(c.parts) || "content" in c);
+    if (bad) {
+      return json(res, {
+        error: {
+          code: 400,
+          message: "Invalid JSON payload received. Unknown name \"content\" at 'contents[d]': Cannot find field.",
+        },
+      }, 400);
+    }
     const r = geminiChunks(body);
     return sse(res, r.chunks);
   }

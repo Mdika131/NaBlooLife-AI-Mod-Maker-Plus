@@ -44,6 +44,8 @@
     if (/state\.\w+\s*(?:\+\+|--|\+=|-=|\*=|\/=)/.test(s) && !/Math\.(?:max|min)\s*\(/.test(s)) add("low", "Changes state; clamp stat values to 0..100 with Math.max/Math.min.");
     if (/```/.test(s)) add("medium", "The file still contains markdown backticks.");
     if (s.length > 120000) add("low", "Very large file. Keep the mod under 300 lines unless asked.");
+    const syntax = s.trim() ? syntaxCheck(s) : "";
+    if (syntax) add("high", syntax);
     const high = issues.filter((i) => i.severity === "high").length;
     return {
       ok: high === 0,

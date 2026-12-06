@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.0.0";
+  const VERSION = "1.0.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -379,7 +379,7 @@
 
   /* Chat-only. Vision / image-to-text models stay available; pure image
    * generators are filtered out of every model list. */
-  const IMAGE_GEN_RE = /(dall[-_]?e|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
+  const IMAGE_GEN_RE = /(dall[-_]?e|gpt[-_]?image|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
   const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
 
   /* Several profiles can share one preset: two OpenRouter keys, a work key
@@ -449,6 +449,11 @@
       atts: [],
       aiPanel: null,
       aiWp: "",
+      composerSig: "",
+      chatStick: true,
+      chatRendered: false,
+      rendering: false,
+      lastChatId: "",
       tab: "provider",
       newPreset: "openrouter",
       modelSheet: false,
@@ -661,9 +666,10 @@
 
   let saveChatTimer = 0;
   function saveChatSoon(chat) {
+    const target = chat || S.chat;
     clearTimeout(saveChatTimer);
     saveChatTimer = setTimeout(() => {
-      if (S.chat) saveChat(S.chat).catch(() => {});
+      if (target) saveChat(target).catch(() => {});
     }, 350);
   }
 
@@ -1362,6 +1368,15 @@
     else out.push({ role, content: blocks });
   }
 
+  /* Google uses `parts`, not `content`. Keeping this separate from
+   * mergeContent() is what the Gemini 400 was about. */
+  function mergeParts(out, role, parts) {
+    if (!parts.length) return;
+    const last = out[out.length - 1];
+    if (last && last.role === role && Array.isArray(last.parts)) last.parts.push(...parts);
+    else out.push({ role, parts });
+  }
+
   function toAnthropicMessages(messages) {
     const out = [];
     const list = messages || [];
@@ -1412,12 +1427,12 @@
         for (const img of (m.images || []).map(dataUrlParts).filter(Boolean)) {
           parts.push({ inlineData: { mimeType: img.mime, data: img.data } });
         }
-        mergeContent(out, "user", parts);
+        mergeParts(out, "user", parts);
       } else if (m.role === "assistant") {
         const parts = [];
         if (m.content) parts.push({ text: String(m.content) });
         for (const tc of m.toolCalls || []) parts.push({ functionCall: { name: tc.name, args: isObj(tc.args) ? tc.args : {} } });
-        mergeContent(out, "model", parts);
+        mergeParts(out, "model", parts);
       } else if (m.role === "tool") {
         const parts = [];
         let j = i;
@@ -1426,7 +1441,7 @@
           parts.push({ functionResponse: { name: t.name || "tool", response: { result: truncate(String(t.content || ""), MAX_TOOL_RESULT) } } });
           j++;
         }
-        mergeContent(out, "user", parts);
+        mergeParts(out, "user", parts);
         i = j - 1;
       }
     }
@@ -1770,6 +1785,7 @@
    * ========================================================================*/
 
   const MCP_VERSION = "2025-03-26";
+  const NO_TOOLS = "__none__";
 
   function mcpState(server) {
     let st = S.mcp.get(server.id);
@@ -1937,6 +1953,7 @@
       const st = mcpState(server);
       if (st.status !== "ready") continue;
       for (const tool of st.tools) {
+        if (server.allowedTools.includes(NO_TOOLS)) continue;
         if (server.allowedTools.length && !server.allowedTools.includes(tool.name)) continue;
         const safeBase = "mcp__" + slug(server.id) + "__" + slug(tool.name);
         add(safeBase, {
@@ -2016,6 +2033,8 @@
     if (/state\.\w+\s*(?:\+\+|--|\+=|-=|\*=|\/=)/.test(s) && !/Math\.(?:max|min)\s*\(/.test(s)) add("low", "Changes state; clamp stat values to 0..100 with Math.max/Math.min.");
     if (/```/.test(s)) add("medium", "The file still contains markdown backticks.");
     if (s.length > 120000) add("low", "Very large file. Keep the mod under 300 lines unless asked.");
+    const syntax = s.trim() ? syntaxCheck(s) : "";
+    if (syntax) add("high", syntax);
     const high = issues.filter((i) => i.severity === "high").length;
     return {
       ok: high === 0,
@@ -2469,7 +2488,7 @@
             code = fixed;
             review.fixed = true;
           }
-        } else if (review.verdict === "fix" && review.issues.length) {
+        } else if ((review.verdict === "fix" || staticCheck.issues.some((i) => i.severity === "high")) && review.issues.length) {
           setStage("repair");
           const repaired = await repairStage(p, code, review.issues, ctrl.signal);
           if (repaired) {
@@ -2543,6 +2562,7 @@
     updateChatTitle(chat);
     await saveChat(chat);
     S.view = "chat";
+    S.ui.chatStick = true;
     renderChat();
     await runTurn(chat, content);
   }
@@ -2775,6 +2795,18 @@
   function unmountComposer() {
     const h = $("aippHost");
     if (h) h.remove();
+    S.ui.composerSig = "";
+  }
+
+  function composerSignature() {
+    const atts = (S.ui.atts || []).map((a) => a.k + ":" + (a.name || "") + ":" + (a.data ? a.data.length : (a.text || "").length)).join("|");
+    return [atts, S.ui.aiPanel || "", S.run ? 1 : 0, S.ui.aiWp || "", S.cfg ? S.cfg.theme : ""].join("~");
+  }
+
+  function syncComposerSpacer() {
+    const host = $("aippHost");
+    const sp = $("aippSpacer");
+    if (host && sp) sp.style.height = host.offsetHeight + 8 + "px";
   }
 
   function setHead(title) {
@@ -2799,6 +2831,8 @@
     }
     S.view = "chat";
     S.ui.mcpEdit = null;
+    S.ui.chatRendered = false;
+    S.ui.chatStick = true;
     renderChat();
   }
 
@@ -3031,19 +3065,31 @@
     ].join("");
   }
 
-  function mountComposer() {
-    unmountComposer();
+  function mountComposer(force) {
     if (S.view !== "chat") return;
-    const host = document.createElement("div");
-    host.id = "aippHost";
-    host.className = "aipp-host";
-    host.innerHTML = composerHtml();
-    gameScreen().appendChild(host);
-    const inp = $("aippIn", host);
+    const host = $("aippHost");
+    const sig = composerSignature();
+    if (host && !force && S.ui.composerSig === sig) {
+      syncComposerSpacer();
+      return;
+    }
+    const hadFocus = !!host && host.contains(document.activeElement);
+    const old = $("aippIn", host || document);
+    const selStart = old && typeof old.selectionStart === "number" ? old.selectionStart : null;
+    const selEnd = old && typeof old.selectionEnd === "number" ? old.selectionEnd : null;
+    if (host) host.remove();
+    S.ui.composerSig = sig;
+    const el = document.createElement("div");
+    el.id = "aippHost";
+    el.className = "aipp-host";
+    el.innerHTML = composerHtml();
+    gameScreen().appendChild(el);
+    const inp = $("aippIn", el);
     if (inp) {
       const grow = () => {
         inp.style.height = "auto";
         inp.style.height = Math.max(26, Math.min(inp.scrollHeight, 110)) + "px";
+        syncComposerSpacer();
       };
       grow();
       inp.oninput = () => {
@@ -3056,9 +3102,14 @@
           sendFromComposer();
         }
       };
+      if (hadFocus) {
+        try {
+          inp.focus();
+          if (selStart != null) inp.setSelectionRange(selStart, selEnd);
+        } catch {}
+      }
     }
-    const sp = $("aippSpacer");
-    if (sp) sp.style.height = host.offsetHeight + 8 + "px";
+    syncComposerSpacer();
   }
 
   function sendFromComposer() {
@@ -3085,10 +3136,17 @@
     applyTheme();
     setHead("MAKE A MOD");
     S.view = "chat";
+    const chatId = S.chat ? S.chat.id : "";
+    const switched = chatId !== S.ui.lastChatId;
+    S.ui.lastChatId = chatId;
+    const prevTop = list.scrollTop;
+    const follow = switched || !S.ui.chatRendered || S.ui.chatStick;
     const msgs = S.chat ? S.chat.messages || [] : [];
     const bg = wallpaperSrc(S.ui.aiWp)
       ? ' style="background:linear-gradient(' + (igLight() ? "rgba(255,255,255,.6),rgba(255,255,255,.6)" : "rgba(0,0,0,.4),rgba(0,0,0,.4)") + '),url(' + esc(wallpaperSrc(S.ui.aiWp)) + ') center/cover"'
       : "";
+    S.ui.chatRendered = true;
+    S.ui.rendering = true;
     list.innerHTML = [
       '<div class="ig" style="' + igVars() + '">',
       headerHtml(),
@@ -3100,8 +3158,11 @@
     openScreen();
     mountComposer();
     mountToast();
-    list.scrollTop = list.scrollHeight;
+    list.scrollTop = follow ? list.scrollHeight : prevTop;
     setStatus(S.ui.status || "");
+    requestAnimationFrame(() => {
+      S.ui.rendering = false;
+    });
   }
 
   /* ==========================================================================
@@ -3295,6 +3356,7 @@
     }
     out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
     out.push('<datalist id="aippModels">' + datalist + "</datalist>");
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="models">Browse models</button></div>');
     if (!stock) {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
       out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
@@ -3506,7 +3568,7 @@
       '<p class="aipp-hint">A browser can only reach servers that allow CORS from ' + esc(host()) + ". Tools are shown to the model only after a successful connect.</p>",
       "</div>",
       tools.length
-        ? '<div class="aipp-card"><b>Tools</b><p>Leave every box unchecked to allow all tools.</p>' +
+        ? '<div class="aipp-card"><b>Tools</b><p>Checked tools are allowed. Uncheck all to block this server. A newly connected server starts with all tools allowed.</p>' +
           tools.map((t) => '<label class="aipp-check"><input type="checkbox" data-aipp-change="mcpTool" data-tool="' + esc(t.name) + '"' + ((!allowed.length || allowed.includes(t.name)) ? " checked" : "") + "><span>" + esc(t.name) + " — " + esc(String(t.description || "").slice(0, 90)) + "</span></label>").join("") +
           "</div>"
         : "",
@@ -3569,6 +3631,10 @@
     document.addEventListener("click", handleClick);
     list.addEventListener("change", handleChange);
     list.addEventListener("input", handleInput);
+    list.addEventListener("scroll", () => {
+      if (S.view !== "chat" || S.ui.rendering) return;
+      S.ui.chatStick = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
+    }, { passive: true });
   }
 
   function safe(fn) {
@@ -3606,10 +3672,14 @@
       "set-mode": () => setMode(b.dataset.mode),
       newchat: safe(async () => {
         await createChat();
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "new-chat": safe(async () => {
         await createChat();
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "theme-panel": () => {
@@ -3655,6 +3725,8 @@
         const c = await getChat(id);
         if (!c) return toast("Chat", "That chat is gone.");
         S.chat = c;
+        S.ui.chatRendered = false;
+        S.ui.chatStick = true;
         renderChat();
       }),
       "del-chat": safe(async () => {
@@ -3918,7 +3990,8 @@
           saveChatSoon(S.chat);
         }
         saveConfigSoon();
-        renderSettings();
+        if (S.view === "models") renderModels();
+        else renderSettings();
       } else if (what === "preset") {
         const p = presetById(t.value);
         S.cfg.systemPromptPreset = p.id;
@@ -3950,9 +4023,11 @@
         const s = d && S.cfg.mcpServers.find((x) => x.id === d.id);
         if (!s) return;
         const name = t.dataset.tool;
-        const set = new Set(s.allowedTools || []);
+        const st = mcpState(s);
+        const all = st.tools.map((x) => x.name);
+        const set = new Set(s.allowedTools.length ? s.allowedTools.filter((x) => x !== NO_TOOLS) : all);
         t.checked ? set.add(name) : set.delete(name);
-        s.allowedTools = [...set];
+        s.allowedTools = set.size ? [...set] : [NO_TOOLS];
         saveConfigSoon();
       }
       return;
