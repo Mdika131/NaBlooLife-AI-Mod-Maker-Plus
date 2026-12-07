@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.1";
+  const VERSION = "1.2.2";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;

@@ -7,6 +7,16 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.2] — 2026-12-07
+
+### Added
+
+- **Live Code tools without a bridge.** When Live Code is installed in the same page,
+  AI Mod Maker+ offers `live_code_status`, `live_code_list_files`, `live_code_read_file`,
+  `live_code_write_file`, `live_code_run_file` and `live_code_console`. They call Live
+  Code's in-page API, so modding works on phones, browsers and installed apps with no
+  Node bridge or token. Write and run tools use the existing approval prompt.
+
 ## [1.2.1] — 2026-12-07
 
 ### Fixed

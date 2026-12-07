@@ -177,4 +177,37 @@ api.state.cfg = I.defaultConfig();
 const prompt = I.buildSystemPrompt({ goal: "x" }, [{ name: "tool1", description: "d" }]);
 assert.ok(prompt.includes("x") && prompt.includes("tool1") && !prompt.includes("{{API}}"));
 
+// In-page Live Code tools work without a bridge when Live Code is installed.
+const liveTool = (name) => I.LOCAL_TOOLS.find((t) => t.name === name);
+assert.ok(liveTool("live_code_status"), "live_code_status is registered");
+assert.ok(liveTool("live_code_write_file"), "live_code_write_file is registered");
+assert.ok(liveTool("live_code_run_file"), "live_code_run_file is registered");
+sandbox.window.NAB_LIVE_EDITOR = null;
+const missing = await liveTool("live_code_status").run({});
+assert.equal(missing.isError, true, "Live Code tools report when the editor is not installed");
+const liveFiles = new Map();
+sandbox.window.NAB_LIVE_EDITOR = {
+  inPage: {
+    status: () => ({ available: true, mode: "local" }),
+    listFiles: async () => [...liveFiles.keys()].map((path) => ({ path })),
+    readFile: async (path) => ({ path, content: liveFiles.get(path) || "" }),
+    writeFile: async (path, content) => { liveFiles.set(path, content); return { path, size: content.length }; },
+    runFile: async (path) => ({ path, ok: true }),
+    getConsole: () => [{ level: "log", text: "hello" }],
+  },
+};
+api.state.cfg.autoApproveTools = true;
+const liveStatus = JSON.parse((await liveTool("live_code_status").run({})).content);
+assert.equal(liveStatus.mode, "local", "Live Code status tool reads the in-page API");
+const liveWrite = JSON.parse((await liveTool("live_code_write_file").run({ path: "unit/a.js", content: "// hi" })).content);
+assert.equal(liveWrite.path, "unit/a.js", "Live Code write tool targets the requested path");
+const liveRead = await liveTool("live_code_read_file").run({ path: "unit/a.js" });
+assert.equal(liveRead.content, "// hi", "Live Code read tool sees files written by the tool");
+const liveList = JSON.parse((await liveTool("live_code_list_files").run({})).content);
+assert.ok(liveList.some((f) => f.path === "unit/a.js"), "Live Code list tool sees the file");
+const liveRun = JSON.parse((await liveTool("live_code_run_file").run({ path: "unit/a.js" })).content);
+assert.equal(liveRun.ok, true, "Live Code run tool runs a file");
+const liveConsole = JSON.parse((await liveTool("live_code_console").run({ limit: 5 })).content);
+assert.ok(liveConsole.some((e) => e.text === "hello"), "Live Code console tool returns entries");
+
 console.log("unit tests passed (" + fs.statSync(path.join(root, "dist", "ai-mod-maker-plus.js")).size + " bytes)");

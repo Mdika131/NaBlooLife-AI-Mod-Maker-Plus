@@ -193,6 +193,32 @@
     });
   }
 
+  /* Live Code lives in the same page as this mod. Its in-page API works on a phone,
+   * in a browser tab or in an installed app — no Node bridge or token required. */
+  const LIVE_ALLOWED = new Set();
+
+  function liveCodeApi() {
+    const editor = window.NAB_LIVE_EDITOR;
+    return editor && editor.inPage ? editor.inPage : null;
+  }
+
+  function liveCodeMissing() {
+    return {
+      content:
+        "Live Code is not installed or its in-page API is not ready. Install dist/live-code.js as a Custom Mod Source and reload the game. " +
+        "AI Mod Maker+ can then use Live Code files on any device without a bridge.",
+      isError: true,
+    };
+  }
+
+  async function approveLiveCode(name, args) {
+    if (S.cfg.autoApproveTools || LIVE_ALLOWED.has(name)) return true;
+    const pseudo = { name: "Live Code", autoApprove: false, allowedTools: [...LIVE_ALLOWED] };
+    const ok = await approveTool(pseudo, name, args);
+    if (pseudo.allowedTools.includes(name)) LIVE_ALLOWED.add(name);
+    return ok;
+  }
+
   const LOCAL_TOOLS = [
     {
       name: "game_api",
@@ -241,6 +267,101 @@
         const code = await readUserModCode(id);
         if (!code) return { content: "No saved code for " + id + (mod && mod.src ? ". This mod loads from a URL." : "") + ".", isError: true };
         return { content: truncate(code, 60000), isError: false };
+      },
+    },
+    {
+      name: "live_code_status",
+      description: "Check whether Live Code is available in this page and whether it is working on-device or through a bridge.",
+      parameters: { type: "object", properties: {} },
+      async run() {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        return { content: JSON.stringify(api.status(), null, 2), isError: false };
+      },
+    },
+    {
+      name: "live_code_list_files",
+      description: "List Live Code workspace files on this device. Works without a bridge; no file contents are returned.",
+      parameters: { type: "object", properties: {} },
+      async run() {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        return { content: JSON.stringify(await api.listFiles(), null, 2), isError: false };
+      },
+    },
+    {
+      name: "live_code_read_file",
+      description: "Read one file from the Live Code workspace by path. Use live_code_list_files first to find a path.",
+      parameters: { type: "object", properties: { path: { type: "string", description: "Workspace path, for example mods/tax.js" } }, required: ["path"] },
+      async run(args) {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        const path = String((args && args.path) || "").trim();
+        if (!path) return { content: "Missing path.", isError: true };
+        try {
+          const file = await api.readFile(path);
+          return { content: truncate(file.content, 60000), isError: false };
+        } catch (e) {
+          return { content: String((e && e.message) || e), isError: true };
+        }
+      },
+    },
+    {
+      name: "live_code_write_file",
+      description: "Create or overwrite a file in the Live Code workspace. Saves on this device when Live Code is in on-device mode.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Workspace path, for example mods/tax.js" },
+          content: { type: "string", description: "Complete JavaScript file content" },
+        },
+        required: ["path", "content"],
+      },
+      async run(args) {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        const path = String((args && args.path) || "").trim();
+        if (!path) return { content: "Missing path.", isError: true };
+        const content = String((args && args.content) || "");
+        if (!(await approveLiveCode("live_code_write_file", { path, bytes: content.length }))) {
+          return { content: "The player declined the Live Code write.", isError: true };
+        }
+        try {
+          const written = await api.writeFile(path, content);
+          return { content: JSON.stringify(written, null, 2), isError: false };
+        } catch (e) {
+          return { content: String((e && e.message) || e), isError: true };
+        }
+      },
+    },
+    {
+      name: "live_code_run_file",
+      description: "Run one file from the Live Code workspace with a soft reload, after static validation. Use only after writing the file.",
+      parameters: { type: "object", properties: { path: { type: "string", description: "Workspace path to run" } }, required: ["path"] },
+      async run(args) {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        const path = String((args && args.path) || "").trim();
+        if (!path) return { content: "Missing path.", isError: true };
+        if (!(await approveLiveCode("live_code_run_file", { path }))) {
+          return { content: "The player declined the Live Code run.", isError: true };
+        }
+        try {
+          return { content: JSON.stringify(await api.runFile(path), null, 2), isError: false };
+        } catch (e) {
+          return { content: String((e && e.message) || e), isError: true };
+        }
+      },
+    },
+    {
+      name: "live_code_console",
+      description: "Read recent Live Code console entries, including runtime errors from the last run.",
+      parameters: { type: "object", properties: { limit: { type: "number", description: "How many entries to return (1-200)." } } },
+      async run(args) {
+        const api = liveCodeApi();
+        if (!api) return liveCodeMissing();
+        const limit = Math.max(1, Math.min(200, Number((args && args.limit) || 50) || 50));
+        return { content: JSON.stringify(api.getConsole(limit), null, 2), isError: false };
       },
     },
   ];

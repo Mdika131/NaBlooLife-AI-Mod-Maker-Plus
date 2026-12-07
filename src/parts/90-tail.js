@@ -32,6 +32,9 @@
   }
 
   Object.assign(window.AI_MOD_MAKER_PLUS.internals, {
+    LOCAL_TOOLS,
+    executeTool,
+    liveCodeApi,
     extractCode,
     splitAssistant,
     normalizeFences,

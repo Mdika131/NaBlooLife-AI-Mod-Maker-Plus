@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.2.1
+# Release notes — AI Mod Maker+ v1.2.2
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,7 +6,21 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.2.1
+### AI Mod Maker+ v1.2.2
+
+Works with Live Code on any device. Install **Live Code** and **AI Mod Maker+** as Custom
+Mod Sources; no bridge, Node server or token is needed.
+
+**Live Code tools**
+
+- New built-in tools: `live_code_status`, `live_code_list_files`, `live_code_read_file`,
+  `live_code_write_file`, `live_code_run_file` and `live_code_console`.
+- They use Live Code's in-page API and its on-device files, so a phone browser or installed
+  app can create, edit, run and debug mods with an AI agent.
+- Write and run tools still ask for approval through the normal tool prompt.
+- When Live Code is not installed, the tools explain what to install instead of failing.
+
+**Also in v1.2.1**
 
 Fixes the missing final `.js` file. This predates the LiteRouter update.
 

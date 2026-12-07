@@ -96,6 +96,19 @@ const config = {
   seenIntro: true,
 };
 
+// Fake in-page Live Code API, the same shape exposed by dist/live-code.js.
+const fakeLiveFiles = new Map([["welcome.js", "say('welcome');\n"]]);
+window.NAB_LIVE_EDITOR = {
+  inPage: {
+    status: () => ({ available: true, mode: "local", version: "0.1.4" }),
+    listFiles: async () => [...fakeLiveFiles.keys()].map((path) => ({ path, size: fakeLiveFiles.get(path).length })),
+    readFile: async (path) => ({ path, content: fakeLiveFiles.get(path) || "" }),
+    writeFile: async (path, content) => { fakeLiveFiles.set(path, content); return { path, size: content.length }; },
+    runFile: async (path) => ({ path, ok: true }),
+    getConsole: () => [{ level: "log", text: "fake console" }],
+  },
+};
+
 function jsonResponse(obj, status) {
   return new Response(JSON.stringify(obj), { status: status || 200, headers: { "content-type": "application/json" } });
 }
@@ -267,6 +280,22 @@ window.fetch = async (url, opts) => {
       20000,
     );
     sayLog("[ok] code from an earlier tool round survives a later text-only reply");
+
+    // Live Code tools use the in-page API, so they work with no bridge.
+    const I = window.AI_MOD_MAKER_PLUS.internals;
+    const defs = I.allToolDefs();
+    if (!defs.some((d) => d.name === "live_code_status")) throw new Error("Live Code tools are not offered to the model");
+    sayLog("[ok] Live Code tools are registered");
+    const liveTool = (name) => I.LOCAL_TOOLS.find((t) => t.name === name);
+    const liveStatus = JSON.parse((await liveTool("live_code_status").run({})).content);
+    if (liveStatus.mode !== "local") throw new Error("Live Code status did not use the in-page API");
+    const liveWrite = await liveTool("live_code_write_file").run({ path: "harness/live.js", content: "say('live');\n" });
+    if (liveWrite.isError) throw new Error("Live Code write failed: " + liveWrite.content);
+    const liveRead = await liveTool("live_code_read_file").run({ path: "harness/live.js" });
+    if (!liveRead.content.includes("say('live')")) throw new Error("Live Code read did not see the written file");
+    const liveRun = JSON.parse((await liveTool("live_code_run_file").run({ path: "harness/live.js" })).content);
+    if (!liveRun.ok) throw new Error("Live Code run did not start");
+    sayLog("[ok] Live Code tools list, read, write and run on-device files");
 
     sayLog("ALL TESTS PASSED", true);
   } catch (e) {

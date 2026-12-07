@@ -262,8 +262,8 @@
       : '<div class="aipp-card"><p>No MCP servers yet. Add one to give the model extra tools.</p></div>';
     return [
       '<div class="aipp-card">',
-      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="localTools"' + (S.cfg.localTools ? " checked" : "") + "><span>Enable built-in tools (game API lookup, code check, installed mods)</span></label>",
-      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="autoApproveTools"' + (S.cfg.autoApproveTools ? " checked" : "") + "><span>Auto-approve MCP tool calls</span></label>",
+      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="localTools"' + (S.cfg.localTools ? " checked" : "") + "><span>Enable built-in tools (game API, code check, installed mods, Live Code files)</span></label>",
+      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="autoApproveTools"' + (S.cfg.autoApproveTools ? " checked" : "") + "><span>Auto-approve MCP and Live Code tool calls</span></label>",
       '<p class="aipp-hint">Built-in tools run only on this device. MCP tools run on the server you add, with its own permissions.</p>',
       "</div>",
       list,

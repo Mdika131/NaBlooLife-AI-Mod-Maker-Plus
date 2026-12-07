@@ -16,7 +16,7 @@ Built and tested against the current NaBlooLife Overhaul Workshop
 | Workshop stock | A separate, read-only profile uses the keys the Workshop already ships with, read at runtime from the loaded game script. All 51 stock ids are listed: 36 LiteRouter ids (default) and 15 UnoRouter ids. LiteRouter ids are routed to `api.literouter.com` with the LiteRouter key; the `l:` prefix is stripped before the request. |
 | Custom system prompt | Editable prompt with Balanced / Strict / UI-first / Minimal / Blank presets, saved presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}`. |
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans, reviews and thinking are shown as collapsible cards. |
-| MCP | Streamable HTTP servers, paginated `tools/list`, `tools/call`, approval prompts, tool logs. Built-in local tools for API lookup, validation and installed mods. |
+| MCP | Streamable HTTP servers, paginated `tools/list`, `tools/call`, approval prompts, tool logs. Built-in local tools for API lookup, validation, installed mods, and Live Code files on any device. |
 | Streaming | Live answers with a Stop button. OpenAI-compatible, Anthropic and Gemini wire formats. |
 | Resume | Plan, tool rounds, code, review and repair are checkpointed. After a network drop, reload or Stop, **Continue** resumes from the last completed stage; **Discard** throws it away. |
 | Chat history | Multiple conversations in IndexedDB, auto-titles, search, export/import, and one-time import of the stock maker's old chat. |
@@ -72,6 +72,17 @@ model list, because that list is part of the game.
 - **Plan** — a short plan (APIs, steps, risks) before the file.
 - **Deep** — plan, write, static check, model review, then one repair round. Roughly 3–4×
   the tokens of Fast.
+
+## Live Code on any device
+
+When [Live Code](https://github.com/Mdika131/NaBlooLife-Live-Code) is installed in the same
+game page, AI Mod Maker+ automatically gets `live_code_*` tools: status, file list, read,
+write, run and console. They use Live Code's on-device files, so this works on a phone, in
+a browser tab or in an installed app with **no bridge, Node server or token**. Write and
+run tools still ask for approval. If Live Code is not installed, the tools return a clear
+message instead of failing silently.
+
+Toggle the built-in tools under **Settings → Tools → Built-in tools**.
 
 ## MCP
 
