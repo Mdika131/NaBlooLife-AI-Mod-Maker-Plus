@@ -153,6 +153,64 @@
     return extractCode(res.text);
   }
 
+  /* Recovery for two common model habits: no code block at all, or a code
+   * block cut off by the output limit. Both are cheap one-shot follow-ups and
+   * only run when the normal write stage did not produce a usable file. */
+  async function recoverCode(p, chat, writtenText, signal) {
+    const lastUser = [...(chat.messages || [])].reverse().find((m) => m.role === "user");
+    try {
+      const res = await complete({
+        provider: p,
+        system:
+          "Output code only. Write ONE complete NaBlooLife mod file in a single ```js code block. " +
+          "Start with (() => { 'use strict'; ... })();. No prose, no headings, no explanation, no second block.",
+        messages: [
+          { role: "user", content: "Request: " + truncate(String((lastUser && lastUser.content) || ""), 3000) },
+          { role: "assistant", content: truncate(String(writtenText || ""), 6000) },
+          { role: "user", content: "That reply had no usable JavaScript file. Send the COMPLETE file now, first line to last, inside one ```js block." },
+        ],
+        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+        temperature: 0.1,
+        signal,
+      });
+      return extractCode(res.text);
+    } catch {
+      return "";
+    }
+  }
+
+  async function continueCode(p, partial, signal) {
+    try {
+      const res = await complete({
+        provider: p,
+        system:
+          "Continue JavaScript exactly where it stops. Output only the missing lines, ending with the closing IIFE. " +
+          "No fences, no prose, and do not repeat the part you already received.",
+        messages: [
+          {
+            role: "user",
+            content: "This file was cut off:\n```js\n" + truncate(partial, 12000) + "\n```\nWrite only the rest, ending with })();",
+          },
+        ],
+        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+        temperature: 0.1,
+        signal,
+      });
+      let tail = String(res.text || "")
+        .trim()
+        .replace(/^```(?:js|javascript)?[ \t]*\r?\n/i, "")
+        .replace(/```\s*$/, "")
+        .trim();
+      const end = /\)\s*\(\s*\)\s*;?/.exec(tail);
+      if (!end) return "";
+      tail = tail.slice(0, end.index + end[0].length).trim();
+      if (!tail || /\(\(\s*\)\s*=>/.test(tail) || tail.length > partial.length) return "";
+      return partial + "\n" + tail;
+    } catch {
+      return "";
+    }
+  }
+
   function newRunCheckpoint(chat, request, p) {
     const mode = activeMode();
     return {
@@ -227,7 +285,9 @@
       usage = res.usage || usage;
       collected += res.text || "";
       if (!res.toolCalls.length) {
-        return { text: res.text || collected, reasoning, toolLog, usage };
+        // `collected` already includes this round's text. Returning only
+        // res.text would discard a file written in an earlier tool round.
+        return { text: collected, reasoning, toolLog, usage };
       }
       const executed = [];
       for (const tc of res.toolCalls) {
@@ -251,7 +311,7 @@
         executed.push({ tc, result });
         renderTick();
       }
-      if (!executed.length) return { text: res.text || collected, reasoning, toolLog, usage };
+      if (!executed.length) return { text: collected, reasoning, toolLog, usage };
       current = current.concat([
         { role: "assistant", content: res.text || "", toolCalls: executed.map((x) => x.tc) },
         ...executed.map((x) => ({ role: "tool", toolCallId: x.tc.id, name: x.tc.name, content: x.result.content, isError: !!x.result.isError })),
@@ -273,7 +333,7 @@
     setStage("write", "final");
     const res = await streamChat({ provider: p, system, messages: current, tools: [], signal, onEvent: draftEvent });
     return {
-      text: res.text || collected,
+      text: collected + (res.text || ""),
       reasoning: reasoning + (res.reasoning || ""),
       toolLog,
       usage: res.usage || usage,
@@ -363,8 +423,27 @@
         c.reasoning = written.reasoning;
         c.usage = written.usage || null;
         c.toolLog = written.toolLog;
-        const split = splitAssistant(written.text);
+        let split = splitAssistant(written.text);
         c.code = split.code || extractCode(written.text);
+        if (!c.code) {
+          const recovered = await recoverCode(p, chat, written.text, ctrl.signal);
+          if (recovered) {
+            c.code = recovered;
+            split = { ...split, code: recovered, partial: false };
+          }
+        } else if (split.partial) {
+          const finished = await continueCode(p, c.code, ctrl.signal);
+          if (finished) {
+            c.code = finished;
+            split = { ...split, code: finished, partial: false };
+          }
+        }
+        if (!c.code && !split.prose) {
+          split = {
+            ...split,
+            prose: "The model replied without a usable JavaScript file. Try again, pick another model, or switch from Deep to Fast mode.",
+          };
+        }
         c.prose = split.prose || (c.code ? "" : written.text.trim());
         c.stage = c.code ? "review" : "done";
         S.run.draft.content = written.text;

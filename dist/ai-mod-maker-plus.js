@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.0";
+  const VERSION = "1.2.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -2119,27 +2119,84 @@
    * Tools — local helpers plus whatever the player connected over MCP.
    * ========================================================================*/
 
-  function extractCode(text) {
+  /* Models are inconsistent about fences: some put the language and the code
+   * on the same line, some return a small example before the real file.
+   * Normalise the first case; always prefer a complete IIFE, not the first or
+   * merely the longest block. */
+  function normalizeFences(text) {
+    return String(text == null ? "" : text).replace(
+      /```(?:js|javascript)?[ \t]+(?=[^`\n])/gi,
+      (m) => m.replace(/[ \t]+$/, "") + "\n",
+    );
+  }
+
+  function codeBlocks(text) {
+    const s = normalizeFences(text);
+    return [...s.matchAll(/```(?:js|javascript)?[ \t]*\r?\n([\s\S]*?)```/gi)]
+      .map((m) => ({ code: m[1].trim(), index: m.index, raw: m[0] }))
+      .filter((b) => b.code);
+  }
+
+  const iifeScore = (code) =>
+    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) + code.length;
+
+  /* Some models answer with a bare IIFE and no fence at all. Walk the braces
+   * so nested blocks in the mod do not end the file early. */
+  function findBareIife(text) {
     const s = String(text == null ? "" : text);
-    const blocks = [...s.matchAll(/```(?:js|javascript)?\s*\n([\s\S]*?)```/gi)].map((m) => m[1].trim()).filter(Boolean);
-    if (blocks.length) return blocks.sort((a, b) => b.length - a.length)[0];
-    const trimmed = s.trim().replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
+    const m = /\(\(\s*\)\s*=>\s*\{/.exec(s);
+    if (!m) return "";
+    let depth = 0,
+      quote = "",
+      escaped = false;
+    for (let i = m.index + m[0].length - 1; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const end = /^\s*\)\s*\(\s*\)\s*;?/.exec(s.slice(i + 1));
+          return end ? s.slice(m.index, i + 1 + end[0].length) : "";
+        }
+      }
+    }
+    return "";
+  }
+
+  function extractCode(text) {
+    const blocks = codeBlocks(text);
+    if (blocks.length) return blocks.sort((a, b) => iifeScore(b.code) - iifeScore(a.code))[0].code;
+    const bare = findBareIife(text);
+    if (bare) return bare;
+    const trimmed = normalizeFences(text).trim().replace(/^```(?:js|javascript)?[ \t]*\r?\n/i, "").replace(/```\s*$/, "").trim();
     if (/^(?:\(\s*\)|function\s*\([^)]*\))\s*=>|^function\s*\(|^\(\(\s*\)/.test(trimmed) && trimmed.includes("{")) return trimmed;
     return "";
   }
 
   function splitAssistant(text) {
-    const s = String(text == null ? "" : text);
-    const open = /```(?:js|javascript)?\s*\n/i.exec(s);
-    if (!open) return { prose: s.trim(), code: "", partial: false };
-    const close = s.indexOf("```", open.index + open[0].length);
-    if (close >= 0) {
-      const code = s.slice(open.index + open[0].length, close).trim();
-      const prose = s.slice(0, open.index) + "\n" + s.slice(close + 3);
-      return { prose: prose.trim().replace(/\n{3,}/g, "\n\n"), code, partial: false };
+    const s = normalizeFences(text);
+    const blocks = codeBlocks(s);
+    if (!blocks.length) {
+      const open = /```(?:js|javascript)?[ \t]*\r?\n/i.exec(s);
+      if (!open) return { prose: s.trim(), code: "", partial: false };
+      const rest = s.slice(open.index + open[0].length);
+      return rest.trim()
+        ? { prose: s.slice(0, open.index).trim(), code: rest.trim(), partial: true }
+        : { prose: s.trim(), code: "", partial: false };
     }
-    const rest = s.slice(open.index + open[0].length);
-    return { prose: s.slice(0, open.index).trim(), code: rest.trim(), partial: true };
+    const best = blocks.slice().sort((a, b) => iifeScore(b.code) - iifeScore(a.code))[0];
+    const prose = (s.slice(0, best.index) + "\n" + s.slice(best.index + best.raw.length))
+      .replace(/```[\s\S]*?```/g, " ")
+      .trim()
+      .replace(/\n{3,}/g, "\n\n");
+    return { prose, code: best.code, partial: false };
   }
 
   function validateMod(code) {
@@ -2514,6 +2571,64 @@
     return extractCode(res.text);
   }
 
+  /* Recovery for two common model habits: no code block at all, or a code
+   * block cut off by the output limit. Both are cheap one-shot follow-ups and
+   * only run when the normal write stage did not produce a usable file. */
+  async function recoverCode(p, chat, writtenText, signal) {
+    const lastUser = [...(chat.messages || [])].reverse().find((m) => m.role === "user");
+    try {
+      const res = await complete({
+        provider: p,
+        system:
+          "Output code only. Write ONE complete NaBlooLife mod file in a single ```js code block. " +
+          "Start with (() => { 'use strict'; ... })();. No prose, no headings, no explanation, no second block.",
+        messages: [
+          { role: "user", content: "Request: " + truncate(String((lastUser && lastUser.content) || ""), 3000) },
+          { role: "assistant", content: truncate(String(writtenText || ""), 6000) },
+          { role: "user", content: "That reply had no usable JavaScript file. Send the COMPLETE file now, first line to last, inside one ```js block." },
+        ],
+        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+        temperature: 0.1,
+        signal,
+      });
+      return extractCode(res.text);
+    } catch {
+      return "";
+    }
+  }
+
+  async function continueCode(p, partial, signal) {
+    try {
+      const res = await complete({
+        provider: p,
+        system:
+          "Continue JavaScript exactly where it stops. Output only the missing lines, ending with the closing IIFE. " +
+          "No fences, no prose, and do not repeat the part you already received.",
+        messages: [
+          {
+            role: "user",
+            content: "This file was cut off:\n```js\n" + truncate(partial, 12000) + "\n```\nWrite only the rest, ending with })();",
+          },
+        ],
+        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+        temperature: 0.1,
+        signal,
+      });
+      let tail = String(res.text || "")
+        .trim()
+        .replace(/^```(?:js|javascript)?[ \t]*\r?\n/i, "")
+        .replace(/```\s*$/, "")
+        .trim();
+      const end = /\)\s*\(\s*\)\s*;?/.exec(tail);
+      if (!end) return "";
+      tail = tail.slice(0, end.index + end[0].length).trim();
+      if (!tail || /\(\(\s*\)\s*=>/.test(tail) || tail.length > partial.length) return "";
+      return partial + "\n" + tail;
+    } catch {
+      return "";
+    }
+  }
+
   function newRunCheckpoint(chat, request, p) {
     const mode = activeMode();
     return {
@@ -2588,7 +2703,9 @@
       usage = res.usage || usage;
       collected += res.text || "";
       if (!res.toolCalls.length) {
-        return { text: res.text || collected, reasoning, toolLog, usage };
+        // `collected` already includes this round's text. Returning only
+        // res.text would discard a file written in an earlier tool round.
+        return { text: collected, reasoning, toolLog, usage };
       }
       const executed = [];
       for (const tc of res.toolCalls) {
@@ -2612,7 +2729,7 @@
         executed.push({ tc, result });
         renderTick();
       }
-      if (!executed.length) return { text: res.text || collected, reasoning, toolLog, usage };
+      if (!executed.length) return { text: collected, reasoning, toolLog, usage };
       current = current.concat([
         { role: "assistant", content: res.text || "", toolCalls: executed.map((x) => x.tc) },
         ...executed.map((x) => ({ role: "tool", toolCallId: x.tc.id, name: x.tc.name, content: x.result.content, isError: !!x.result.isError })),
@@ -2634,7 +2751,7 @@
     setStage("write", "final");
     const res = await streamChat({ provider: p, system, messages: current, tools: [], signal, onEvent: draftEvent });
     return {
-      text: res.text || collected,
+      text: collected + (res.text || ""),
       reasoning: reasoning + (res.reasoning || ""),
       toolLog,
       usage: res.usage || usage,
@@ -2724,8 +2841,27 @@
         c.reasoning = written.reasoning;
         c.usage = written.usage || null;
         c.toolLog = written.toolLog;
-        const split = splitAssistant(written.text);
+        let split = splitAssistant(written.text);
         c.code = split.code || extractCode(written.text);
+        if (!c.code) {
+          const recovered = await recoverCode(p, chat, written.text, ctrl.signal);
+          if (recovered) {
+            c.code = recovered;
+            split = { ...split, code: recovered, partial: false };
+          }
+        } else if (split.partial) {
+          const finished = await continueCode(p, c.code, ctrl.signal);
+          if (finished) {
+            c.code = finished;
+            split = { ...split, code: finished, partial: false };
+          }
+        }
+        if (!c.code && !split.prose) {
+          split = {
+            ...split,
+            prose: "The model replied without a usable JavaScript file. Try again, pick another model, or switch from Deep to Fast mode.",
+          };
+        }
         c.prose = split.prose || (c.code ? "" : written.text.trim());
         c.stage = c.code ? "review" : "done";
         S.run.draft.content = written.text;
@@ -4539,6 +4675,11 @@
   Object.assign(window.AI_MOD_MAKER_PLUS.internals, {
     extractCode,
     splitAssistant,
+    normalizeFences,
+    codeBlocks,
+    findBareIife,
+    recoverCode,
+    continueCode,
     validateMod,
     summarizeDiff,
     jsonFromText,

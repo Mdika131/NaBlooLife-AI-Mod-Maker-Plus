@@ -34,6 +34,11 @@
   Object.assign(window.AI_MOD_MAKER_PLUS.internals, {
     extractCode,
     splitAssistant,
+    normalizeFences,
+    codeBlocks,
+    findBareIife,
+    recoverCode,
+    continueCode,
     validateMod,
     summarizeDiff,
     jsonFromText,

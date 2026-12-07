@@ -7,6 +7,21 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.1] — 2026-12-07
+
+### Fixed
+
+- **The final `.js` file was often lost after a tool round.** The writer accumulated text
+  from every round but returned only the last round's text, so a mod written before a tool
+  call disappeared when the model added a short closing message. All round text is now kept.
+- **Code extraction now handles real model output.** It prefers a complete IIFE when a reply
+  contains several code blocks (a small example followed by the real file), accepts a
+  language tag on the same line as the code, and finds a bare IIFE with no fence at all.
+- **Unusable replies get one automatic retry** that asks for the complete file only.
+- **Truncated files get one continuation request** that supplies the missing tail instead of
+  leaving a half-written mod.
+- Other fenced snippets are stripped from the prose shown above the file.
+
 ## [1.2.0] — 2026-12-06
 
 ### Changed

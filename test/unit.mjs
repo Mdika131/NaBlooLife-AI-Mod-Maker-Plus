@@ -51,6 +51,22 @@ assert.ok(split.prose.includes("Hello") && split.prose.includes("Bye"));
 const partial = I.splitAssistant("Here:\n```js\n(() => {");
 assert.equal(partial.partial, true);
 
+// Models often send a small example first, or forget the newline after ```js.
+const FULL = "(() => { 'use strict'; if (typeof say === 'function') say('full'); })();";
+assert.equal(
+  I.extractCode("Tiny\n```js\nsay('tiny');\n```\nFull\n```js\n" + FULL + "\n```"),
+  FULL,
+  "prefer the complete IIFE over an earlier snippet",
+);
+const best = I.splitAssistant("Tiny\n```js\nsay('tiny');\n```\nFull\n```js\n" + FULL + "\n```");
+assert.equal(best.code, FULL);
+assert.ok(!best.prose.includes("say('tiny')"), "snippet code stays out of prose");
+assert.ok(best.prose.includes("Tiny") && best.prose.includes("Full"));
+assert.equal(I.extractCode("```js " + FULL + " ```"), FULL, "same-line language tag");
+assert.equal(I.extractCode("Here:\n" + FULL + "\nDone"), FULL, "bare IIFE without a fence");
+const quoted = "(() => { 'use strict'; const s = '}'; if (typeof say === 'function') say(s); })();";
+assert.equal(I.extractCode("```js\n" + quoted + "\n```"), quoted, "braces inside strings do not end the file");
+
 assert.equal(I.jsonFromText('```json\n{"a":1}\n```').a, 1);
 assert.equal(I.jsonFromText("not json"), null);
 

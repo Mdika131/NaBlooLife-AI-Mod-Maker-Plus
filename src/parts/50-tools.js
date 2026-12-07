@@ -2,27 +2,84 @@
    * Tools — local helpers plus whatever the player connected over MCP.
    * ========================================================================*/
 
-  function extractCode(text) {
+  /* Models are inconsistent about fences: some put the language and the code
+   * on the same line, some return a small example before the real file.
+   * Normalise the first case; always prefer a complete IIFE, not the first or
+   * merely the longest block. */
+  function normalizeFences(text) {
+    return String(text == null ? "" : text).replace(
+      /```(?:js|javascript)?[ \t]+(?=[^`\n])/gi,
+      (m) => m.replace(/[ \t]+$/, "") + "\n",
+    );
+  }
+
+  function codeBlocks(text) {
+    const s = normalizeFences(text);
+    return [...s.matchAll(/```(?:js|javascript)?[ \t]*\r?\n([\s\S]*?)```/gi)]
+      .map((m) => ({ code: m[1].trim(), index: m.index, raw: m[0] }))
+      .filter((b) => b.code);
+  }
+
+  const iifeScore = (code) =>
+    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) + code.length;
+
+  /* Some models answer with a bare IIFE and no fence at all. Walk the braces
+   * so nested blocks in the mod do not end the file early. */
+  function findBareIife(text) {
     const s = String(text == null ? "" : text);
-    const blocks = [...s.matchAll(/```(?:js|javascript)?\s*\n([\s\S]*?)```/gi)].map((m) => m[1].trim()).filter(Boolean);
-    if (blocks.length) return blocks.sort((a, b) => b.length - a.length)[0];
-    const trimmed = s.trim().replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
+    const m = /\(\(\s*\)\s*=>\s*\{/.exec(s);
+    if (!m) return "";
+    let depth = 0,
+      quote = "",
+      escaped = false;
+    for (let i = m.index + m[0].length - 1; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const end = /^\s*\)\s*\(\s*\)\s*;?/.exec(s.slice(i + 1));
+          return end ? s.slice(m.index, i + 1 + end[0].length) : "";
+        }
+      }
+    }
+    return "";
+  }
+
+  function extractCode(text) {
+    const blocks = codeBlocks(text);
+    if (blocks.length) return blocks.sort((a, b) => iifeScore(b.code) - iifeScore(a.code))[0].code;
+    const bare = findBareIife(text);
+    if (bare) return bare;
+    const trimmed = normalizeFences(text).trim().replace(/^```(?:js|javascript)?[ \t]*\r?\n/i, "").replace(/```\s*$/, "").trim();
     if (/^(?:\(\s*\)|function\s*\([^)]*\))\s*=>|^function\s*\(|^\(\(\s*\)/.test(trimmed) && trimmed.includes("{")) return trimmed;
     return "";
   }
 
   function splitAssistant(text) {
-    const s = String(text == null ? "" : text);
-    const open = /```(?:js|javascript)?\s*\n/i.exec(s);
-    if (!open) return { prose: s.trim(), code: "", partial: false };
-    const close = s.indexOf("```", open.index + open[0].length);
-    if (close >= 0) {
-      const code = s.slice(open.index + open[0].length, close).trim();
-      const prose = s.slice(0, open.index) + "\n" + s.slice(close + 3);
-      return { prose: prose.trim().replace(/\n{3,}/g, "\n\n"), code, partial: false };
+    const s = normalizeFences(text);
+    const blocks = codeBlocks(s);
+    if (!blocks.length) {
+      const open = /```(?:js|javascript)?[ \t]*\r?\n/i.exec(s);
+      if (!open) return { prose: s.trim(), code: "", partial: false };
+      const rest = s.slice(open.index + open[0].length);
+      return rest.trim()
+        ? { prose: s.slice(0, open.index).trim(), code: rest.trim(), partial: true }
+        : { prose: s.trim(), code: "", partial: false };
     }
-    const rest = s.slice(open.index + open[0].length);
-    return { prose: s.slice(0, open.index).trim(), code: rest.trim(), partial: true };
+    const best = blocks.slice().sort((a, b) => iifeScore(b.code) - iifeScore(a.code))[0];
+    const prose = (s.slice(0, best.index) + "\n" + s.slice(best.index + best.raw.length))
+      .replace(/```[\s\S]*?```/g, " ")
+      .trim()
+      .replace(/\n{3,}/g, "\n\n");
+    return { prose, code: best.code, partial: false };
   }
 
   function validateMod(code) {

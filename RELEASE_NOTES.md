@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.2.0
+# Release notes — AI Mod Maker+ v1.2.1
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,9 +6,22 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.2.0
+### AI Mod Maker+ v1.2.1
 
-LiteRouter support, and the Workshop stock keys work again.
+Fixes the missing final `.js` file. This predates the LiteRouter update.
+
+**Final file**
+
+- A mod written in an earlier tool round is no longer thrown away when a later round
+  returns only a short closing message. This was the most common cause.
+- If a reply contains several code blocks, the complete IIFE is used instead of the first
+  snippet.
+- Code is also recognised when the language tag shares a line with the code, when there is
+  no fence at all, and when the file was cut off by the output limit (one continuation
+  request completes it).
+- A reply with no usable file gets one automatic retry asking for the complete file only.
+
+**Also in v1.2.0**
 
 **Workshop stock**
 
@@ -52,6 +65,13 @@ Unofficial add-on.
 ---
 
 ## Workshop / listing update
+
+**v1.2.1 — final file fixes**
+
+- Fixed: a mod written before a tool call was lost when the model added a closing message.
+- Fixed: the first of several code blocks was used instead of the complete file.
+- Handles same-line language tags, bare IIFEs and output-truncated files.
+- One automatic retry when a reply has no usable file.
 
 **v1.2.0 — LiteRouter + scrambled stock keys**
 

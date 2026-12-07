@@ -138,6 +138,13 @@ window.fetch = async (url, opts) => {
       }) } }] });
     }
     writerRound++;
+    if (window.__toolRoundHasCode) {
+      window.__toolRoundHasCode = false;
+      return sseResponse([
+        { choices: [{ delta: { content: 'Draft:\n```js\n(() => { "use strict"; if (typeof say === "function") say("early"); })();\n```' } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "call2", type: "function", function: { name: "mcp__srv__game_api", arguments: '{"query":"money"}' } }] } }] },
+      ]);
+    }
     if (writerRound === 1) {
       return sseResponse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: "call1", type: "function", function: { name: "mcp__srv__game_api", arguments: '{"query":"money"}' } }] } }] }]);
     }
@@ -245,6 +252,21 @@ window.fetch = async (url, opts) => {
     await waitFor(() => S2.chat.messages.some((m) => m.role === "assistant" && m.code), "resumed reply", 20000);
     if (S2.chat.resume) throw new Error("checkpoint was not cleared after resume");
     sayLog("[ok] Continue resumed and cleared the checkpoint");
+
+    // A file written in a tool round must survive a later text-only reply.
+    document.querySelector('#sList [data-aipp-act="new-chat"]').click();
+    await sleep(300);
+    window.__toolRoundHasCode = true;
+    const toolInput = document.getElementById("aippIn");
+    toolInput.value = "Code in a tool round";
+    toolInput.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-aipp-act="send"]').click();
+    await waitFor(
+      () => S2.chat.messages.some((m) => m.role === "assistant" && m.code && m.code.includes('say("early")')),
+      "code from an earlier tool round",
+      20000,
+    );
+    sayLog("[ok] code from an earlier tool round survives a later text-only reply");
 
     sayLog("ALL TESTS PASSED", true);
   } catch (e) {
