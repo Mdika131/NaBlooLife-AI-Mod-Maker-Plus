@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.2.3
+# Release notes — AI Mod Maker+ v1.2.4
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,7 +6,19 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.2.3
+### AI Mod Maker+ v1.2.4
+
+Follow-up audit: fixes further output and data-handling bugs.
+
+- "Improve/fix the mod above" no longer wastes a call on a false relevance rewrite.
+- The review and repair stages can no longer replace a working file with a snippet or an
+  unrelated mod. Replacements must be a complete file for the current request.
+- Broken files are now caught by a local syntax check when the game's check API is absent.
+- Exports marked "no keys" no longer leak secrets hidden in custom headers.
+- The localStorage fallback honours your chat limit; old images are not resent every turn.
+- Pending chat saves and stacked dialogs no longer drop state.
+
+**Also in v1.2.3**
 
 Better final files: incomplete output is finished automatically, and unrelated boilerplate
 is rejected and rewritten.

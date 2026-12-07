@@ -85,7 +85,11 @@
     return [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].slice(0, 14);
   }
   function matchesRequest(request, code) {
-    const terms = requestTerms(request);
+    const raw = String(request || "").trim();
+    // "Improve the mod above", "fix it", "continue" refer to previous context;
+    // their words are not expected to appear in the file.
+    if (/^(?:improve|fix|update|change|rewrite|remove|keep|continue|regenerate|try again)\b/i.test(raw)) return true;
+    const terms = requestTerms(raw);
     if (terms.length < 5) return true; // too short to judge fairly
     const text = String(code || "").toLowerCase();
     const hits = terms.filter((t) => text.includes(t)).length;
@@ -456,9 +460,21 @@
   }
 
   function syntaxCheck(code) {
-    if (!window.FL_WORKSHOP || !window.FL_WORKSHOP.api || typeof window.FL_WORKSHOP.api.checkCode !== "function") return "";
+    const api = window.FL_WORKSHOP && window.FL_WORKSHOP.api;
+    if (!(api && typeof api.checkCode === "function")) {
+      // Standalone/harness installs have no game API. A local compile still
+      // catches a cut-off file; CSP may block it, which is not a code error.
+      try {
+        new Function(String(code == null ? "" : code));
+        return "";
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        if (/unsafe eval|csp|content security|eval is not allowed/i.test(m)) return "";
+        return "Syntax error: " + m.slice(0, 160);
+      }
+    }
     try {
-      const err = window.FL_WORKSHOP.api.checkCode(code);
+      const err = api.checkCode(code);
       return typeof err === "string" ? err : "";
     } catch (e) {
       // A strict CSP can block new Function; that is not a code problem.

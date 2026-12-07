@@ -33,7 +33,7 @@
     return stock;
   }
 
-  function messageToNeutral(m, shortCode) {
+  function messageToNeutral(m, shortCode, includeImages) {
     const out = { role: m.role, content: String(m.content || "") };
     if (m.role === "user") {
       const images = [];
@@ -45,7 +45,8 @@
         else if (a.k === "sticker") text += "\n[sticker: " + a.text + "]";
       }
       out.content = text;
-      if (images.length) out.images = images;
+      // Older turns must not resend the same base64 images on every request.
+      if (images.length && includeImages !== false) out.images = images;
     } else if (m.role === "assistant") {
       const code = m.code || "";
       if (code) out.content += "\n```js\n" + (shortCode ? truncate(code, shortCode) : code) + "\n```";
@@ -56,7 +57,11 @@
   function buildHistory(chat) {
     const limit = clamp(num(S.cfg.historyTurns, 10), 0, 30);
     const list = (chat.messages || []).slice(-limit);
-    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0));
+    let lastUser = -1;
+    list.forEach((m, i) => {
+      if (m.role === "user") lastUser = i;
+    });
+    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0, i === lastUser));
   }
 
   function setStage(stage, extra) {
@@ -567,11 +572,15 @@
           let applied = false;
           if (review.fixedCode) {
             const fixed = review.fixedCode.replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
-            if (extractCode(fixed) || /\(/.test(fixed)) {
+            // A reviewer can return a snippet or a different mod entirely.
+            // Never replace the working file with either.
+            if (isCompleteCode(fixed) && matchesRequest(c.request, fixed)) {
               review.diff = summarizeDiff(c.code, fixed);
               c.code = fixed;
               review.fixed = true;
               applied = true;
+            } else {
+              review.fixedCode = null;
             }
           }
           if (applied) {
@@ -600,10 +609,12 @@
       if (c.stage === "repair") {
         setStage("repair");
         const repaired = await repairStage(p, c.code, c.review.issues, ctrl.signal);
-        if (repaired) {
+        if (repaired && isCompleteCode(repaired) && matchesRequest(c.request, repaired)) {
           c.review.diff = summarizeDiff(c.code, repaired);
           c.code = repaired;
           c.review.repaired = true;
+        } else if (repaired) {
+          c.review.repairRejected = true;
         }
         const finalCheck = validateMod(c.code);
         c.review.static = finalCheck;

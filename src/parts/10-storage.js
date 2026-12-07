@@ -63,13 +63,30 @@
     }
   }
 
-  function stripSecrets(c, keepUserKeys) {
+  const SECRET_HEADER = /^(?:authorization|proxy-authorization|x-api-key|api-key|apikey|x-auth-token|authentication|x-goog-api-key)$/i;
+  function cleanHeaders(h) {
+    if (!isObj(h)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(h)) {
+      if (SECRET_HEADER.test(k) || /^Bearer\s+/i.test(String(v || ""))) continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
+  function stripSecrets(c, keepUserKeys, forExport) {
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
       if (p.stockKey || !keepUserKeys) p.key = "";
       if (p.stockKey) p.stockKeys = {};
+      // Headers are kept locally (a gateway may need an auth header) but must
+      // never go into a file advertised as "no keys".
+      if (forExport) p.headers = cleanHeaders(p.headers);
     }
-    for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
+    for (const s of copy.mcpServers || []) {
+      if (!keepUserKeys) s.token = "";
+      if (forExport) s.headers = cleanHeaders(s.headers);
+    }
     return copy;
   }
 
@@ -131,7 +148,8 @@
     else {
       const list = fallbackChats().filter((c) => c.id !== chat.id);
       list.push(chat);
-      if (!fallbackSaveChats(list.slice(-20))) {
+      const keep = clamp(num(S.cfg && S.cfg.maxChats, MAX_CHATS), 5, 200);
+      if (!fallbackSaveChats(list.slice(-keep))) {
         setStatus("Storage full. Delete old chats.");
         return false;
       }
@@ -144,13 +162,16 @@
     return true;
   }
 
-  let saveChatTimer = 0;
+  const saveChatTimers = new Map();
   function saveChatSoon(chat) {
     const target = chat || S.chat;
-    clearTimeout(saveChatTimer);
-    saveChatTimer = setTimeout(() => {
-      if (target) saveChat(target).catch(() => {});
-    }, 350);
+    if (!target) return;
+    const key = target.id || "current";
+    clearTimeout(saveChatTimers.get(key));
+    saveChatTimers.set(key, setTimeout(() => {
+      saveChatTimers.delete(key);
+      saveChat(target).catch(() => {});
+    }, 350));
   }
 
   async function pruneChats() {
@@ -404,7 +425,7 @@
   }
 
   async function exportData(includeKeys) {
-    const config = stripSecrets(S.cfg, includeKeys);
+    const config = stripSecrets(S.cfg, includeKeys, true);
     const chats = S.dbOk ? (await dbAll("chats")) || [] : fallbackChats();
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }

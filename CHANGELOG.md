@@ -7,6 +7,20 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.4] — 2026-12-07
+
+### Fixed
+
+- "Improve/fix the mod above" no longer triggers a false relevance rewrite.
+- Review and repair can no longer silently replace a working file with a snippet or an
+  unrelated mod; replacements must be complete and relevant to the request.
+- Syntax is now checked locally when the game's check API is unavailable, so a cut-off file
+  cannot be installed in standalone/harness installs.
+- Exports labelled "no keys" no longer include secrets hidden in provider/MCP headers.
+- localStorage fallback now honours the chat-history limit instead of silently keeping 20.
+- Old attachment images are no longer resent on every turn.
+- Per-chat save debounce and modal stacking no longer drop pending saves or orphan dialogs.
+
 ## [1.2.3] — 2026-12-07
 
 ### Fixed

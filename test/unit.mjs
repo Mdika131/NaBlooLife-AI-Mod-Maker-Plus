@@ -89,6 +89,39 @@ assert.equal(I.matchesRequest("Make a mod that says hi", "(() => { 'use strict';
 assert.equal(I.hitOutputLimit("length"), true);
 assert.equal(I.hitOutputLimit("stop"), false);
 
+// "Improve/fix the mod above" refers to previous context, not to keywords
+// that must appear in the file.
+assert.equal(I.matchesRequest("Improve the mod above: keep the same feature, fix any issues, and return the complete file again.", FULL), true);
+
+// Broken code must be rejected even when the game's syntax API is absent.
+assert.ok(I.syntaxCheck("(() => { 'use strict'; say('x'; })();"), "local syntax fallback catches a cut-off file");
+assert.equal(I.syntaxCheck(FULL), "");
+
+// Exports advertised as "no keys" must not carry secrets in custom headers.
+const exported = I.stripSecrets({
+  providers: { c: { id: "c", key: "sk-secret", headers: { Authorization: "Bearer gateway-secret", "X-Trace": "1" } } },
+  mcpServers: [{ id: "m", token: "mcp-secret", headers: { "X-Api-Key": "header-secret", Accept: "application/json" } }],
+}, false, true);
+assert.equal(exported.providers.c.key, "");
+assert.equal(exported.providers.c.headers.Authorization, undefined);
+assert.equal(exported.providers.c.headers["X-Trace"], "1");
+assert.equal(exported.mcpServers[0].token, "");
+assert.equal(exported.mcpServers[0].headers["X-Api-Key"], undefined);
+const kept = I.stripSecrets({ providers: { c: { headers: { Authorization: "Bearer needed" } } }, mcpServers: [] }, true, false);
+assert.equal(kept.providers.c.headers.Authorization, "Bearer needed", "local config keeps working headers");
+
+// Old turns must not resend attachment images on every request.
+sandbox.AI_MOD_MAKER_PLUS.state.cfg = { historyTurns: 10 };
+const history = I.buildHistory({
+  messages: [
+    { role: "user", content: "first", atts: [{ k: "img", data: "data:image/jpeg;base64,OLD" }] },
+    { role: "assistant", content: "ok" },
+    { role: "user", content: "second", atts: [{ k: "img", data: "data:image/jpeg;base64,NEW" }] },
+  ],
+});
+assert.equal(history[0].images, undefined, "old image is not resent");
+assert.equal(history[2].images.length, 1, "latest image is sent");
+
 assert.equal(I.jsonFromText('```json\n{"a":1}\n```').a, 1);
 assert.equal(I.jsonFromText("not json"), null);
 

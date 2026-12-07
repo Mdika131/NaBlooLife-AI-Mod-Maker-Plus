@@ -13,6 +13,9 @@
 
   function showModal({ title, body, buttons }) {
     return new Promise((resolve) => {
+      // Only one dialog at a time. A second question (e.g. a tool call while
+      // a confirm is open) must settle the first promise, not orphan it.
+      if (S.modal && S.modal.wrap && S.modal.wrap.isConnected) S.modal.finish(null);
       const sc = gameScreen();
       const wrap = document.createElement("div");
       wrap.className = "aipp-modal";

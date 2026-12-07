@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.3";
+  const VERSION = "1.2.4";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -639,13 +639,30 @@
     }
   }
 
-  function stripSecrets(c, keepUserKeys) {
+  const SECRET_HEADER = /^(?:authorization|proxy-authorization|x-api-key|api-key|apikey|x-auth-token|authentication|x-goog-api-key)$/i;
+  function cleanHeaders(h) {
+    if (!isObj(h)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(h)) {
+      if (SECRET_HEADER.test(k) || /^Bearer\s+/i.test(String(v || ""))) continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
+  function stripSecrets(c, keepUserKeys, forExport) {
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
       if (p.stockKey || !keepUserKeys) p.key = "";
       if (p.stockKey) p.stockKeys = {};
+      // Headers are kept locally (a gateway may need an auth header) but must
+      // never go into a file advertised as "no keys".
+      if (forExport) p.headers = cleanHeaders(p.headers);
     }
-    for (const s of copy.mcpServers || []) if (!keepUserKeys) s.token = "";
+    for (const s of copy.mcpServers || []) {
+      if (!keepUserKeys) s.token = "";
+      if (forExport) s.headers = cleanHeaders(s.headers);
+    }
     return copy;
   }
 
@@ -707,7 +724,8 @@
     else {
       const list = fallbackChats().filter((c) => c.id !== chat.id);
       list.push(chat);
-      if (!fallbackSaveChats(list.slice(-20))) {
+      const keep = clamp(num(S.cfg && S.cfg.maxChats, MAX_CHATS), 5, 200);
+      if (!fallbackSaveChats(list.slice(-keep))) {
         setStatus("Storage full. Delete old chats.");
         return false;
       }
@@ -720,13 +738,16 @@
     return true;
   }
 
-  let saveChatTimer = 0;
+  const saveChatTimers = new Map();
   function saveChatSoon(chat) {
     const target = chat || S.chat;
-    clearTimeout(saveChatTimer);
-    saveChatTimer = setTimeout(() => {
-      if (target) saveChat(target).catch(() => {});
-    }, 350);
+    if (!target) return;
+    const key = target.id || "current";
+    clearTimeout(saveChatTimers.get(key));
+    saveChatTimers.set(key, setTimeout(() => {
+      saveChatTimers.delete(key);
+      saveChat(target).catch(() => {});
+    }, 350));
   }
 
   async function pruneChats() {
@@ -980,7 +1001,7 @@
   }
 
   async function exportData(includeKeys) {
-    const config = stripSecrets(S.cfg, includeKeys);
+    const config = stripSecrets(S.cfg, includeKeys, true);
     const chats = S.dbOk ? (await dbAll("chats")) || [] : fallbackChats();
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }
@@ -2212,7 +2233,11 @@
     return [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].slice(0, 14);
   }
   function matchesRequest(request, code) {
-    const terms = requestTerms(request);
+    const raw = String(request || "").trim();
+    // "Improve the mod above", "fix it", "continue" refer to previous context;
+    // their words are not expected to appear in the file.
+    if (/^(?:improve|fix|update|change|rewrite|remove|keep|continue|regenerate|try again)\b/i.test(raw)) return true;
+    const terms = requestTerms(raw);
     if (terms.length < 5) return true; // too short to judge fairly
     const text = String(code || "").toLowerCase();
     const hits = terms.filter((t) => text.includes(t)).length;
@@ -2583,9 +2608,21 @@
   }
 
   function syntaxCheck(code) {
-    if (!window.FL_WORKSHOP || !window.FL_WORKSHOP.api || typeof window.FL_WORKSHOP.api.checkCode !== "function") return "";
+    const api = window.FL_WORKSHOP && window.FL_WORKSHOP.api;
+    if (!(api && typeof api.checkCode === "function")) {
+      // Standalone/harness installs have no game API. A local compile still
+      // catches a cut-off file; CSP may block it, which is not a code error.
+      try {
+        new Function(String(code == null ? "" : code));
+        return "";
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        if (/unsafe eval|csp|content security|eval is not allowed/i.test(m)) return "";
+        return "Syntax error: " + m.slice(0, 160);
+      }
+    }
     try {
-      const err = window.FL_WORKSHOP.api.checkCode(code);
+      const err = api.checkCode(code);
       return typeof err === "string" ? err : "";
     } catch (e) {
       // A strict CSP can block new Function; that is not a code problem.
@@ -2651,7 +2688,7 @@
     return stock;
   }
 
-  function messageToNeutral(m, shortCode) {
+  function messageToNeutral(m, shortCode, includeImages) {
     const out = { role: m.role, content: String(m.content || "") };
     if (m.role === "user") {
       const images = [];
@@ -2663,7 +2700,8 @@
         else if (a.k === "sticker") text += "\n[sticker: " + a.text + "]";
       }
       out.content = text;
-      if (images.length) out.images = images;
+      // Older turns must not resend the same base64 images on every request.
+      if (images.length && includeImages !== false) out.images = images;
     } else if (m.role === "assistant") {
       const code = m.code || "";
       if (code) out.content += "\n```js\n" + (shortCode ? truncate(code, shortCode) : code) + "\n```";
@@ -2674,7 +2712,11 @@
   function buildHistory(chat) {
     const limit = clamp(num(S.cfg.historyTurns, 10), 0, 30);
     const list = (chat.messages || []).slice(-limit);
-    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0));
+    let lastUser = -1;
+    list.forEach((m, i) => {
+      if (m.role === "user") lastUser = i;
+    });
+    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0, i === lastUser));
   }
 
   function setStage(stage, extra) {
@@ -3185,11 +3227,15 @@
           let applied = false;
           if (review.fixedCode) {
             const fixed = review.fixedCode.replace(/^```(?:js|javascript)?\s*\n/i, "").replace(/```\s*$/, "").trim();
-            if (extractCode(fixed) || /\(/.test(fixed)) {
+            // A reviewer can return a snippet or a different mod entirely.
+            // Never replace the working file with either.
+            if (isCompleteCode(fixed) && matchesRequest(c.request, fixed)) {
               review.diff = summarizeDiff(c.code, fixed);
               c.code = fixed;
               review.fixed = true;
               applied = true;
+            } else {
+              review.fixedCode = null;
             }
           }
           if (applied) {
@@ -3218,10 +3264,12 @@
       if (c.stage === "repair") {
         setStage("repair");
         const repaired = await repairStage(p, c.code, c.review.issues, ctrl.signal);
-        if (repaired) {
+        if (repaired && isCompleteCode(repaired) && matchesRequest(c.request, repaired)) {
           c.review.diff = summarizeDiff(c.code, repaired);
           c.code = repaired;
           c.review.repaired = true;
+        } else if (repaired) {
+          c.review.repairRejected = true;
         }
         const finalCheck = validateMod(c.code);
         c.review.static = finalCheck;
@@ -3978,6 +4026,9 @@
 
   function showModal({ title, body, buttons }) {
     return new Promise((resolve) => {
+      // Only one dialog at a time. A second question (e.g. a tool call while
+      // a confirm is open) must settle the first promise, not orphan it.
+      if (S.modal && S.modal.wrap && S.modal.wrap.isConnected) S.modal.finish(null);
       const sc = gameScreen();
       const wrap = document.createElement("div");
       wrap.className = "aipp-modal";
@@ -5000,6 +5051,10 @@
     requestTerms,
     hitOutputLimit,
     validateMod,
+    syntaxCheck,
+    stripSecrets,
+    messageToNeutral,
+    buildHistory,
     summarizeDiff,
     jsonFromText,
     buildSystemPrompt,
