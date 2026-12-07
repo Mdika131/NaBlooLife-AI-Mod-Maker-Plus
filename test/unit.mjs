@@ -67,6 +67,28 @@ assert.equal(I.extractCode("Here:\n" + FULL + "\nDone"), FULL, "bare IIFE withou
 const quoted = "(() => { 'use strict'; const s = '}'; if (typeof say === 'function') say(s); })();";
 assert.equal(I.extractCode("```js\n" + quoted + "\n```"), quoted, "braces inside strings do not end the file");
 
+// Completeness: a closed fence must not hide a half-written file.
+assert.equal(I.isCompleteCode(FULL), true);
+assert.equal(I.isCompleteCode("(() => { 'use strict'; if (typeof say === 'function') say('x');"), false);
+assert.equal(I.isCompleteCode("(() => { 'use strict'; say('x'); })();\n// end"), true);
+assert.equal(I.isCompleteCode("(() => { const s = '}'; say(s); })();"), true);
+assert.equal(
+  I.extractCode("```js\n(() => { 'use strict'; say('short'); })();\n```\n```js\n(() => { 'use strict'; say('long'); \n```"),
+  "(() => { 'use strict'; say('short'); })();",
+  "prefer the complete block over a longer truncated one",
+);
+
+// Relevance: generic boilerplate must be rejected for a detailed request.
+const ask = "I want an Education+ mod where you can select which college to go to, real colleges, vocational and stem school types, a hard quiz for special admission tests, and gifted admission without a test.";
+assert.equal(I.matchesRequest(ask, "(() => { 'use strict'; const MOD_ID = 'qol-toolkit'; startTicker(); })();"), false);
+assert.equal(
+  I.matchesRequest(ask, "(() => { 'use strict'; /* Education+ colleges, vocational, stem, quiz, gifted admission */ })();"),
+  true,
+);
+assert.equal(I.matchesRequest("Make a mod that says hi", "(() => { 'use strict'; say('hi'); })();"), true);
+assert.equal(I.hitOutputLimit("length"), true);
+assert.equal(I.hitOutputLimit("stop"), false);
+
 assert.equal(I.jsonFromText('```json\n{"a":1}\n```').a, 1);
 assert.equal(I.jsonFromText("not json"), null);
 

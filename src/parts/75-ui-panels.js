@@ -229,7 +229,7 @@
       '<p class="aipp-hint">' + esc(MODE_INFO[mode].hint) + "</p>",
       '<label class="aipp-field"><span>Temperature: <b id="aippTempVal">' + num(S.cfg.temperature, 0.4) + "</b></span>",
       '<input type="range" min="0" max="1" step="0.05" value="' + num(S.cfg.temperature, 0.4) + '" data-aipp-range="temperature"></label>',
-      '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 4096) + '" data-aipp-field="maxTokens"></label>',
+      '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 8192) + '" data-aipp-field="maxTokens"></label>',
       '<label class="aipp-field"><span>History turns sent to the model</span><input class="aipp-input" type="number" min="0" max="30" value="' + num(S.cfg.historyTurns, 10) + '" data-aipp-field="historyTurns"></label>',
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="stream"' + (S.cfg.stream ? " checked" : "") + "><span>Stream replies as they are written</span></label>",
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="nativeReasoning"' + (S.cfg.nativeReasoning ? " checked" : "") + "><span>Ask the provider for native reasoning/thinking (if supported)</span></label>",
@@ -913,7 +913,7 @@
     }
     if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns") {
       const key = t.dataset.aippField;
-      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 4096 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
+      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 8192 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
       saveConfigSoon();
     }
   }

@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.2.2
+# Release notes — AI Mod Maker+ v1.2.3
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,7 +6,29 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.2.2
+### AI Mod Maker+ v1.2.3
+
+Better final files: incomplete output is finished automatically, and unrelated boilerplate
+is rejected and rewritten.
+
+**File quality**
+
+- Detects a file cut off by the output limit even when the model closed the code fence, then
+  asks for the missing tail until the file is structurally complete (up to three rounds).
+- Picks the complete file when a reply has several code blocks, not just the longest one.
+- New installs default to 8192 max tokens instead of 4096. Existing settings are unchanged.
+- If the file still looks cut off, the reply says so instead of failing silently.
+
+**Request relevance**
+
+- A detailed request is checked against the generated code. Generic "QoL Toolkit"-style
+  boilerplate is no longer shipped: one rewrite asks for the features actually requested.
+- The prompt now forbids toolkits, loggers, tickers and placeholders, and adds verified
+  education state fields (`state.school`, `state.hsGrades`, `state.academics`) so school and
+  college mods are grounded in the real game.
+- If the file still does not match the request after the rewrite, the reply warns you.
+
+**Also in v1.2.2**
 
 Works with Live Code on any device. Install **Live Code** and **AI Mod Maker+** as Custom
 Mod Sources; no bridge, Node server or token is needed.

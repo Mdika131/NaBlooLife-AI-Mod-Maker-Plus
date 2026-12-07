@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.2";
+  const VERSION = "1.2.3";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -24,7 +24,7 @@
   const MAX_TOOL_CALLS = 20;
   const MAX_TOOL_RESULT = 20000;
   const MAX_MESSAGE_CHARS = 24000;
-  const DEFAULT_MAX_TOKENS = 4096;
+  const DEFAULT_MAX_TOKENS = 8192;
 
   const $ = (id, root) => {
     const r = root || document;

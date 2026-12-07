@@ -150,6 +150,25 @@ window.fetch = async (url, opts) => {
         goal: "Say hi in the life log", requirements: ["one complete file"], apis: [{ name: "say", why: "writes the log" }], steps: ["guard say", "call say"], risks: [], openQuestions: [],
       }) } }] });
     }
+    const plainWriter = !/strict reviewer|repair a/i.test(system);
+    if (system.includes("CORRECTION")) {
+      window.__rewriteSeen = true;
+      return jsonResponse({ choices: [{ message: { content:
+        '```js\n(() => { "use strict"; /* Education+ college selection, vocational and stem schools, hard quiz, gifted admission */ if (typeof say === "function") say("Education+ ready"); })();\n```' } }] });
+    }
+    if (window.__truncatedNext && plainWriter) {
+      window.__truncatedNext = false;
+      window.__continuing = true;
+      return sseResponse([{ choices: [{ delta: { content: 'Draft:\n```js\n(() => { "use strict"; if (typeof say === "function") say("edu' }, finish_reason: "length" } }] }]);
+    }
+    if (window.__continuing && plainWriter) {
+      window.__continuing = false;
+      return jsonResponse({ choices: [{ message: { content: '"); })();' }, finish_reason: "stop" }] });
+    }
+    if (window.__irrelevantNext && plainWriter) {
+      window.__irrelevantNext = false;
+      return sseResponse([{ choices: [{ delta: { content: '```js\n(() => { "use strict"; const MOD_ID = "qol-toolkit"; setInterval(() => {}, 1000); })();\n```' } }] }]);
+    }
     writerRound++;
     if (window.__toolRoundHasCode) {
       window.__toolRoundHasCode = false;
@@ -296,6 +315,34 @@ window.fetch = async (url, opts) => {
     const liveRun = JSON.parse((await liveTool("live_code_run_file").run({ path: "harness/live.js" })).content);
     if (!liveRun.ok) throw new Error("Live Code run did not start");
     sayLog("[ok] Live Code tools list, read, write and run on-device files");
+
+    // A file cut by the output limit must be continued, not shipped half-written.
+    document.querySelector('#sList [data-aipp-act="new-chat"]').click();
+    await sleep(300);
+    window.__truncatedNext = true;
+    const cutInput = document.getElementById("aippIn");
+    cutInput.value = "Truncated output test";
+    cutInput.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-aipp-act="send"]').click();
+    await waitFor(() => S2.chat.messages.some((m) => m.role === "assistant" && m.code && m.code.includes('say("edu");')), "continued file", 20000);
+    const cutMsg = S2.chat.messages.filter((m) => m.role === "assistant").pop();
+    if (!I.isCompleteCode(cutMsg.code)) throw new Error("continued file is still incomplete");
+    sayLog("[ok] truncated file was completed from the continuation");
+
+    // Generic boilerplate must be replaced by a file that implements the request.
+    document.querySelector('#sList [data-aipp-act="new-chat"]').click();
+    await sleep(300);
+    window.__irrelevantNext = true;
+    window.__rewriteSeen = false;
+    const relInput = document.getElementById("aippIn");
+    relInput.value = "Build an Education+ mod with college selection and a hard quiz for gifted admission";
+    relInput.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-aipp-act="send"]').click();
+    await waitFor(() => S2.chat.messages.some((m) => m.role === "assistant" && m.code && m.code.includes("Education+ college")), "rewritten file", 20000);
+    if (!window.__rewriteSeen) throw new Error("relevance correction was not requested");
+    const relMsg = S2.chat.messages.filter((m) => m.role === "assistant").pop();
+    if (relMsg.code.includes("qol-toolkit")) throw new Error("generic boilerplate was shipped");
+    sayLog("[ok] generic boilerplate was replaced with a file matching the request");
 
     sayLog("ALL TESTS PASSED", true);
   } catch (e) {

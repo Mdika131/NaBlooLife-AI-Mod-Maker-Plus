@@ -20,8 +20,77 @@
       .filter((b) => b.code);
   }
 
+  /* A closed markdown fence is not proof the file is complete: the model can
+   * close the fence mid-function. Walk delimiters (ignoring strings/comments)
+   * and require the IIFE's closing `})();` before treating code as a file. */
+  function isCompleteCode(code) {
+    const s = String(code == null ? "" : code).trim();
+    if (!s) return false;
+    const pairs = { ")": "(", "]": "[", "}": "{" };
+    const stack = [];
+    let quote = "",
+      escaped = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i],
+        next = s[i + 1];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === "/" && next === "/") {
+        const e = s.indexOf("\n", i + 2);
+        i = e < 0 ? s.length : e - 1;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        const e = s.indexOf("*/", i + 2);
+        i = e < 0 ? s.length : e + 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "(" || ch === "[" || ch === "{") stack.push(ch);
+      else if (pairs[ch] && stack.pop() !== pairs[ch]) return false;
+    }
+    if (stack.length || quote) return false;
+    if (!/^\s*\(?\s*(?:\(\s*\)\s*=>|function\s*\([^)]*\)\s*\{)/.test(s)) return false;
+    const tail = s.replace(/(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*$/, "").trim();
+    return /\)\s*\(\s*\)\s*;?\s*$/.test(tail);
+  }
+
+  /* Prefer a complete file over a longer half-written one. */
   const iifeScore = (code) =>
-    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) + code.length;
+    (isCompleteCode(code) ? 1000000 : 0) +
+    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) +
+    code.length;
+
+  /* Guard against the failure mode where a model answers a detailed request
+   * with unrelated generic scaffolding ("QoL Toolkit", logger, ticker, ...).
+   * Only judge requests with enough content words to be meaningful. */
+  const STOP_WORDS = new Set(
+    ("a an the and or but if then than that this these those is are was were be been being do does did " +
+      "have has had i you we they it its your our their my me us them to for of in on at by from with as " +
+      "into about after before over under not no can could will would should may might must mod mods game " +
+      "make makes made creating create want wants need needs please add also there here more some any all " +
+      "one two very really what which who when where why how while because just like").split(" "),
+  );
+  function requestTerms(request) {
+    const words = String(request || "")
+      .toLowerCase()
+      .match(/[a-z][a-z0-9+#.-]{2,}/g) || [];
+    return [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].slice(0, 14);
+  }
+  function matchesRequest(request, code) {
+    const terms = requestTerms(request);
+    if (terms.length < 5) return true; // too short to judge fairly
+    const text = String(code || "").toLowerCase();
+    const hits = terms.filter((t) => text.includes(t)).length;
+    return hits >= Math.max(1, Math.ceil(terms.length * 0.2));
+  }
 
   /* Some models answer with a bare IIFE and no fence at all. Walk the braces
    * so nested blocks in the mod do not end the file early. */

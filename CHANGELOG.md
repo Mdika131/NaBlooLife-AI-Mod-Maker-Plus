@@ -7,6 +7,24 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.3] — 2026-12-07
+
+### Fixed
+
+- **Truncated files.** Detect output-limit stops and structurally incomplete files even when
+  the code fence is closed. Continue appending the missing tail (up to three rounds) and
+  only ship a complete IIFE; warn in the reply if it still looks cut off. Joining the tail
+  no longer inserts a newline inside a split string literal.
+- **Unrelated output.** A detailed request is compared with the generated code. Generic
+  toolkit/logger/ticker boilerplate triggers one rewrite with the request verbatim instead
+  of being shipped. If it still does not match, the reply says so.
+
+### Added
+
+- Verified education state fields in the API cheat sheet (`state.school`, `state.hsGrades`,
+  `state.collegeGrades`, `state.academics`, `state.scholarship`).
+- New installs default to 8192 max tokens (existing settings are unchanged).
+
 ## [1.2.2] — 2026-12-07
 
 ### Added

@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.2";
+  const VERSION = "1.2.3";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -24,7 +24,7 @@
   const MAX_TOOL_CALLS = 20;
   const MAX_TOOL_RESULT = 20000;
   const MAX_MESSAGE_CHARS = 24000;
-  const DEFAULT_MAX_TOKENS = 4096;
+  const DEFAULT_MAX_TOKENS = 8192;
 
   const $ = (id, root) => {
     const r = root || document;
@@ -1048,6 +1048,13 @@
     "PERSISTENCE: localStorage, key must start with 'fl-mod-', always inside try/catch.",
     "FORBIDDEN: fetch, XMLHttpRequest, sendBeacon, eval, new Function, document.write, external <script>,",
     "import(), crypto miners, credential capture. If a request needs one, refuse and offer a local alternative.",
+    "",
+    "EDUCATION STATE (verified in scripts/core/30-school-and-college.js):",
+    "  state.school = { name, level, grades, college (bool), major } or null.",
+    "  state.hsGrades and state.collegeGrades are numbers; state.scholarship is a bool.",
+    "  state.academics may be undefined; when present it has studyYears, clubYears and",
+    "  history: [{ level, school, grades, endAge, college, major }].",
+    "  Read all of these defensively. Private functions inside the game's own script are not global; do not call them.",
   ].join("\n");
 
   DEFAULT_SYSTEM = [
@@ -1066,6 +1073,8 @@
     "- Read fields defensively: state && !state.dead; state.x = Number(state.x) || 0.",
     "- Clamp stats to 0..100: Math.max(0, Math.min(100, v)).",
     "- Keep the file under 300 lines unless the user asks for more.",
+    "- NEVER answer with generic boilerplate, a toolkit, a logger, a ticker or a placeholder. The file must implement the user's specific request, feature by feature.",
+    "- You cannot browse the web. For real-world facts you are unsure about, use a clearly labelled, editable data table and explain the limitation in prose. Do not present guesses as researched facts.",
     "- Do not invent APIs. If a requirement needs something not listed, say so and offer a guarded fallback.",
     "- No network calls, no eval/new Function, no document.write, no external scripts.",
     "- Keep user data out of innerHTML; use textContent or escape it.",
@@ -1121,6 +1130,7 @@
       text: [
         "You write NaBlooLife mods: one complete JavaScript file in an IIFE with 'use strict'.",
         "Use only verified globals, guard them with typeof, clamp stats to 0..100, and never use fetch, eval, new Function, document.write or external scripts.",
+        "Implement the user's request feature by feature. Never write a generic toolkit, logger, ticker or placeholder file.",
         "{{API}}",
         "Reply with 2 short sentences, then the complete file in one ```js block.",
         "{{PLAN}}",
@@ -1152,7 +1162,7 @@
     "3. Is state read defensively and are stats clamped to 0..100?",
     "4. Does it avoid fetch, XMLHttpRequest, sendBeacon, eval, new Function, document.write and external scripts?",
     "5. Is there a real hook (ageBtn, a wrapped function, or a menu row) and does it clean up?",
-    "6. Does the behavior match the request without inventing APIs?",
+    "6. Does the behavior match the request without inventing APIs? Generic toolkits, utility scaffolds, loggers, tickers and placeholders are a HIGH severity failure.",
     "Return ONLY JSON:",
     '{"verdict":"pass|fix","issues":[{"severity":"high|medium|low","message":"short and specific"}],"fixedCode":null}',
     "If a high-severity issue can be fixed without guessing, put the COMPLETE corrected file in fixedCode as a string.",
@@ -2137,8 +2147,77 @@
       .filter((b) => b.code);
   }
 
+  /* A closed markdown fence is not proof the file is complete: the model can
+   * close the fence mid-function. Walk delimiters (ignoring strings/comments)
+   * and require the IIFE's closing `})();` before treating code as a file. */
+  function isCompleteCode(code) {
+    const s = String(code == null ? "" : code).trim();
+    if (!s) return false;
+    const pairs = { ")": "(", "]": "[", "}": "{" };
+    const stack = [];
+    let quote = "",
+      escaped = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i],
+        next = s[i + 1];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === "/" && next === "/") {
+        const e = s.indexOf("\n", i + 2);
+        i = e < 0 ? s.length : e - 1;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        const e = s.indexOf("*/", i + 2);
+        i = e < 0 ? s.length : e + 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "(" || ch === "[" || ch === "{") stack.push(ch);
+      else if (pairs[ch] && stack.pop() !== pairs[ch]) return false;
+    }
+    if (stack.length || quote) return false;
+    if (!/^\s*\(?\s*(?:\(\s*\)\s*=>|function\s*\([^)]*\)\s*\{)/.test(s)) return false;
+    const tail = s.replace(/(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*$/, "").trim();
+    return /\)\s*\(\s*\)\s*;?\s*$/.test(tail);
+  }
+
+  /* Prefer a complete file over a longer half-written one. */
   const iifeScore = (code) =>
-    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) + code.length;
+    (isCompleteCode(code) ? 1000000 : 0) +
+    (/^\s*\(\(\s*\)\s*=>/.test(code) ? 100000 : /^\s*\(?\s*function\s*\(/.test(code) ? 50000 : 0) +
+    code.length;
+
+  /* Guard against the failure mode where a model answers a detailed request
+   * with unrelated generic scaffolding ("QoL Toolkit", logger, ticker, ...).
+   * Only judge requests with enough content words to be meaningful. */
+  const STOP_WORDS = new Set(
+    ("a an the and or but if then than that this these those is are was were be been being do does did " +
+      "have has had i you we they it its your our their my me us them to for of in on at by from with as " +
+      "into about after before over under not no can could will would should may might must mod mods game " +
+      "make makes made creating create want wants need needs please add also there here more some any all " +
+      "one two very really what which who when where why how while because just like").split(" "),
+  );
+  function requestTerms(request) {
+    const words = String(request || "")
+      .toLowerCase()
+      .match(/[a-z][a-z0-9+#.-]{2,}/g) || [];
+    return [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].slice(0, 14);
+  }
+  function matchesRequest(request, code) {
+    const terms = requestTerms(request);
+    if (terms.length < 5) return true; // too short to judge fairly
+    const text = String(code || "").toLowerCase();
+    const hits = terms.filter((t) => text.includes(t)).length;
+    return hits >= Math.max(1, Math.ceil(terms.length * 0.2));
+  }
 
   /* Some models answer with a bare IIFE and no fence at all. Walk the braces
    * so nested blocks in the mod do not end the file early. */
@@ -2718,33 +2797,101 @@
     }
   }
 
-  async function continueCode(p, partial, signal) {
-    try {
-      const res = await complete({
-        provider: p,
-        system:
-          "Continue JavaScript exactly where it stops. Output only the missing lines, ending with the closing IIFE. " +
-          "No fences, no prose, and do not repeat the part you already received.",
-        messages: [
-          {
-            role: "user",
-            content: "This file was cut off:\n```js\n" + truncate(partial, 12000) + "\n```\nWrite only the rest, ending with })();",
-          },
-        ],
-        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
-        temperature: 0.1,
-        signal,
-      });
+  const hitOutputLimit = (finish) => /length|max[_-]?tokens|maxoutputtokens/i.test(String(finish || ""));
+
+  /* A single follow-up is not enough: a large mod can be cut several times.
+   * Keep appending the missing tail until the file is structurally complete. */
+  async function completeCode(p, partial, signal, reason) {
+    let code = String(partial || "").trim();
+    let cut = !!reason;
+    let rounds = 0;
+    for (; rounds < 3 && !isCompleteCode(code); rounds++) {
+      let res;
+      try {
+        res = await complete({
+          provider: p,
+          system:
+            "Continue JavaScript EXACTLY where it stops. Output only the missing lines. " +
+            "Do not repeat received lines, do not restart the file, no prose. End with the final `})();`.",
+          messages: [
+            {
+              role: "user",
+              content:
+                "This file was cut off" + (cut ? " by the output token limit" : "") + ". Continue from the exact last character.\n```js\n" +
+                truncate(code, 14000) +
+                "\n```",
+            },
+          ],
+          maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+          temperature: 0.1,
+          signal,
+        });
+      } catch {
+        break;
+      }
       let tail = String(res.text || "")
         .trim()
         .replace(/^```(?:js|javascript)?[ \t]*\r?\n/i, "")
         .replace(/```\s*$/, "")
         .trim();
-      const end = /\)\s*\(\s*\)\s*;?/.exec(tail);
-      if (!end) return "";
-      tail = tail.slice(0, end.index + end[0].length).trim();
-      if (!tail || /\(\(\s*\)\s*=>/.test(tail) || tail.length > partial.length) return "";
-      return partial + "\n" + tail;
+      if (!tail) break;
+      // Some models ignore "continue" and resend the whole file. A complete
+      // replacement is fine; a second half-file is not.
+      if (/^\s*\(?\s*(?:\(\s*\)\s*=>|function\s*\()/.test(tail)) {
+        const own = extractCode(tail);
+        if (own && isCompleteCode(own)) return { code: own, complete: true, rounds: rounds + 1 };
+        break;
+      }
+      const re = /\)\s*\(\s*\)\s*;?/g;
+      let m,
+        last = null;
+      while ((m = re.exec(tail))) last = m;
+      if (last) tail = tail.slice(0, last.index + last[0].length).trim();
+      // If the cut landed inside a string or identifier, a newline would
+      // change the code. Only add one when the two halves are separate lines.
+      const glue = /\s$/.test(code) || /^[\s}),;.'"\]]/.test(tail) ? "" : "\n";
+      const candidate = code + glue + tail;
+      if (candidate.length <= code.length) break;
+      code = candidate;
+      cut = hitOutputLimit(res.finish);
+    }
+    return { code, complete: isCompleteCode(code), rounds };
+  }
+
+  async function continueCode(p, partial, signal) {
+    const r = await completeCode(p, partial, signal);
+    return r.complete ? r.code : "";
+  }
+
+  /* The model sometimes answers a detailed request with generic boilerplate.
+   * One correction round with the request verbatim fixes most of those. */
+  async function rewriteForRequest(p, system, request, badCode, signal) {
+    try {
+      const res = await complete({
+        provider: p,
+        system:
+          String(system || "") +
+          "\n\nCORRECTION\n" +
+          "- The previous file was unrelated boilerplate. It did not implement the request at all.\n" +
+          "- Write a file that ACTUALLY implements every feature named in the request. Use the feature names in comments or identifiers.\n" +
+          "- Never output a generic toolkit, utility scaffold, logger, ticker or placeholder.\n" +
+          "- Output only the COMPLETE file in one ```js block.",
+        messages: [
+          { role: "user", content: "Request: " + truncate(String(request || ""), 5000) },
+          { role: "assistant", content: truncate(String(badCode || ""), 5000) },
+          { role: "user", content: "That file does not implement the request. Rewrite the complete mod for the request above now." },
+        ],
+        maxTokens: Math.max(num(S.cfg.maxTokens, DEFAULT_MAX_TOKENS), 4096),
+        temperature: 0.2,
+        signal,
+      });
+      let code = extractCode(res.text);
+      if (!code || !matchesRequest(request, code)) return "";
+      if (!isCompleteCode(code)) {
+        const fixed = await completeCode(p, code, signal, hitOutputLimit(res.finish));
+        code = fixed.complete ? fixed.code : "";
+      }
+      return code;
     } catch {
       return "";
     }
@@ -2769,6 +2916,10 @@
       code: "",
       reasoning: "",
       usage: null,
+      truncated: false,
+      incomplete: false,
+      irrelevant: false,
+      rewritten: false,
       review: null,
       staticCheck: null,
       startedAt: Date.now(),
@@ -2802,6 +2953,7 @@
     let reasoning = checkpoint.reasoning || "";
     let usage = checkpoint.usage || null;
     let collected = checkpoint.writtenText || "";
+    let truncated = !!checkpoint.truncated;
     const startRound = Math.max(0, num(checkpoint.rounds, 0));
     for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
       checkpoint.rounds = round;
@@ -2810,6 +2962,7 @@
       checkpoint.writtenText = collected;
       checkpoint.reasoning = reasoning;
       checkpoint.usage = usage;
+      checkpoint.truncated = truncated;
       await onCheckpoint(checkpoint);
       setStage("write", tools.length ? "round " + (round + 1) : "");
       const res = await streamChat({
@@ -2823,10 +2976,11 @@
       reasoning += res.reasoning || "";
       usage = res.usage || usage;
       collected += res.text || "";
+      if (hitOutputLimit(res.finish)) truncated = true;
       if (!res.toolCalls.length) {
         // `collected` already includes this round's text. Returning only
         // res.text would discard a file written in an earlier tool round.
-        return { text: collected, reasoning, toolLog, usage };
+        return { text: collected, reasoning, toolLog, usage, truncated };
       }
       const executed = [];
       for (const tc of res.toolCalls) {
@@ -2850,7 +3004,7 @@
         executed.push({ tc, result });
         renderTick();
       }
-      if (!executed.length) return { text: collected, reasoning, toolLog, usage };
+      if (!executed.length) return { text: collected, reasoning, toolLog, usage, truncated };
       current = current.concat([
         { role: "assistant", content: res.text || "", toolCalls: executed.map((x) => x.tc) },
         ...executed.map((x) => ({ role: "tool", toolCallId: x.tc.id, name: x.tc.name, content: x.result.content, isError: !!x.result.isError })),
@@ -2861,6 +3015,7 @@
       checkpoint.writtenText = collected;
       checkpoint.reasoning = reasoning;
       checkpoint.usage = usage;
+      checkpoint.truncated = truncated;
       await onCheckpoint(checkpoint);
     }
     checkpoint.messages = current;
@@ -2868,14 +3023,17 @@
     checkpoint.writtenText = collected;
     checkpoint.reasoning = reasoning;
     checkpoint.usage = usage;
+    checkpoint.truncated = truncated;
     await onCheckpoint(checkpoint);
     setStage("write", "final");
     const res = await streamChat({ provider: p, system, messages: current, tools: [], signal, onEvent: draftEvent });
+    if (hitOutputLimit(res.finish)) truncated = true;
     return {
       text: collected + (res.text || ""),
       reasoning: reasoning + (res.reasoning || ""),
       toolLog,
       usage: res.usage || usage,
+      truncated,
     };
   }
 
@@ -2962,6 +3120,7 @@
         c.reasoning = written.reasoning;
         c.usage = written.usage || null;
         c.toolLog = written.toolLog;
+        c.truncated = !!written.truncated;
         let split = splitAssistant(written.text);
         c.code = split.code || extractCode(written.text);
         if (!c.code) {
@@ -2970,11 +3129,27 @@
             c.code = recovered;
             split = { ...split, code: recovered, partial: false };
           }
-        } else if (split.partial) {
-          const finished = await continueCode(p, c.code, ctrl.signal);
-          if (finished) {
-            c.code = finished;
-            split = { ...split, code: finished, partial: false };
+        }
+        // A closed fence is not enough: finish any structurally incomplete
+        // file, even when the provider reported a token-limit stop.
+        if (c.code && (split.partial || c.truncated || !isCompleteCode(c.code))) {
+          const fixed = await completeCode(p, c.code, ctrl.signal, c.truncated ? "length" : "");
+          if (fixed.code && fixed.code.length > c.code.length) {
+            c.code = fixed.code;
+            split = { ...split, code: fixed.code, partial: !fixed.complete };
+          }
+          c.incomplete = !fixed.complete;
+        }
+        // Reject generic boilerplate that ignores the actual request.
+        if (c.code && !matchesRequest(c.request, c.code)) {
+          const rewritten = await rewriteForRequest(p, c.system, c.request, c.code, ctrl.signal);
+          if (rewritten) {
+            c.code = rewritten;
+            c.rewritten = true;
+            c.incomplete = false;
+            split = { ...split, code: rewritten, partial: false };
+          } else {
+            c.irrelevant = true;
           }
         }
         if (!c.code && !split.prose) {
@@ -2984,6 +3159,10 @@
           };
         }
         c.prose = split.prose || (c.code ? "" : written.text.trim());
+        const warnings = [];
+        if (c.incomplete) warnings.push("Warning: this file still looks cut off. Raise Max tokens in Settings, or ask me to finish it.");
+        if (c.irrelevant) warnings.push("Warning: the generated file may not match your request. Try again with a different model or a shorter request.");
+        if (warnings.length) c.prose = (c.prose ? c.prose + "\n\n" : "") + warnings.join("\n");
         c.stage = c.code ? "review" : "done";
         S.run.draft.content = written.text;
         S.run.draft.code = c.code;
@@ -3052,6 +3231,16 @@
         S.run.draft.review = c.review;
         S.run.draft.code = c.code;
         await saveCheckpoint(chat, c);
+      }
+
+      // The reviewer or repair stage can replace the file with a new snippet.
+      if (c.code && !c.incomplete && !isCompleteCode(c.code)) {
+        const fixed = await completeCode(p, c.code, ctrl.signal);
+        if (fixed.complete) c.code = fixed.code;
+        else {
+          c.incomplete = true;
+          c.prose = (c.prose ? c.prose + "\n\n" : "") + "Warning: this file still looks cut off. Raise Max tokens in Settings, or ask me to finish it.";
+        }
       }
 
       const done = {
@@ -4005,7 +4194,7 @@
       '<p class="aipp-hint">' + esc(MODE_INFO[mode].hint) + "</p>",
       '<label class="aipp-field"><span>Temperature: <b id="aippTempVal">' + num(S.cfg.temperature, 0.4) + "</b></span>",
       '<input type="range" min="0" max="1" step="0.05" value="' + num(S.cfg.temperature, 0.4) + '" data-aipp-range="temperature"></label>',
-      '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 4096) + '" data-aipp-field="maxTokens"></label>',
+      '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 8192) + '" data-aipp-field="maxTokens"></label>',
       '<label class="aipp-field"><span>History turns sent to the model</span><input class="aipp-input" type="number" min="0" max="30" value="' + num(S.cfg.historyTurns, 10) + '" data-aipp-field="historyTurns"></label>',
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="stream"' + (S.cfg.stream ? " checked" : "") + "><span>Stream replies as they are written</span></label>",
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="nativeReasoning"' + (S.cfg.nativeReasoning ? " checked" : "") + "><span>Ask the provider for native reasoning/thinking (if supported)</span></label>",
@@ -4689,7 +4878,7 @@
     }
     if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns") {
       const key = t.dataset.aippField;
-      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 4096 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
+      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 8192 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
       saveConfigSoon();
     }
   }
@@ -4804,6 +4993,12 @@
     findBareIife,
     recoverCode,
     continueCode,
+    completeCode,
+    rewriteForRequest,
+    isCompleteCode,
+    matchesRequest,
+    requestTerms,
+    hitOutputLimit,
     validateMod,
     summarizeDiff,
     jsonFromText,

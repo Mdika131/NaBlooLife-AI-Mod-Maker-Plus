@@ -33,6 +33,13 @@
     "PERSISTENCE: localStorage, key must start with 'fl-mod-', always inside try/catch.",
     "FORBIDDEN: fetch, XMLHttpRequest, sendBeacon, eval, new Function, document.write, external <script>,",
     "import(), crypto miners, credential capture. If a request needs one, refuse and offer a local alternative.",
+    "",
+    "EDUCATION STATE (verified in scripts/core/30-school-and-college.js):",
+    "  state.school = { name, level, grades, college (bool), major } or null.",
+    "  state.hsGrades and state.collegeGrades are numbers; state.scholarship is a bool.",
+    "  state.academics may be undefined; when present it has studyYears, clubYears and",
+    "  history: [{ level, school, grades, endAge, college, major }].",
+    "  Read all of these defensively. Private functions inside the game's own script are not global; do not call them.",
   ].join("\n");
 
   DEFAULT_SYSTEM = [
@@ -51,6 +58,8 @@
     "- Read fields defensively: state && !state.dead; state.x = Number(state.x) || 0.",
     "- Clamp stats to 0..100: Math.max(0, Math.min(100, v)).",
     "- Keep the file under 300 lines unless the user asks for more.",
+    "- NEVER answer with generic boilerplate, a toolkit, a logger, a ticker or a placeholder. The file must implement the user's specific request, feature by feature.",
+    "- You cannot browse the web. For real-world facts you are unsure about, use a clearly labelled, editable data table and explain the limitation in prose. Do not present guesses as researched facts.",
     "- Do not invent APIs. If a requirement needs something not listed, say so and offer a guarded fallback.",
     "- No network calls, no eval/new Function, no document.write, no external scripts.",
     "- Keep user data out of innerHTML; use textContent or escape it.",
@@ -106,6 +115,7 @@
       text: [
         "You write NaBlooLife mods: one complete JavaScript file in an IIFE with 'use strict'.",
         "Use only verified globals, guard them with typeof, clamp stats to 0..100, and never use fetch, eval, new Function, document.write or external scripts.",
+        "Implement the user's request feature by feature. Never write a generic toolkit, logger, ticker or placeholder file.",
         "{{API}}",
         "Reply with 2 short sentences, then the complete file in one ```js block.",
         "{{PLAN}}",
@@ -137,7 +147,7 @@
     "3. Is state read defensively and are stats clamped to 0..100?",
     "4. Does it avoid fetch, XMLHttpRequest, sendBeacon, eval, new Function, document.write and external scripts?",
     "5. Is there a real hook (ageBtn, a wrapped function, or a menu row) and does it clean up?",
-    "6. Does the behavior match the request without inventing APIs?",
+    "6. Does the behavior match the request without inventing APIs? Generic toolkits, utility scaffolds, loggers, tickers and placeholders are a HIGH severity failure.",
     "Return ONLY JSON:",
     '{"verdict":"pass|fix","issues":[{"severity":"high|medium|low","message":"short and specific"}],"fixedCode":null}',
     "If a high-severity issue can be fixed without guessing, put the COMPLETE corrected file in fixedCode as a string.",
