@@ -59,8 +59,8 @@ commit `4d2184d`). Hooks the existing `[data-w="ai"]` row; no game files are mod
 
 **License**
 
-MIT for this add-on. NaBlooLife and its Workshop belong to their respective authors.
-Unofficial add-on.
+GNU GPL v3.0 for this add-on. NaBlooLife and its Workshop belong to their respective
+authors. Unofficial add-on.
 
 ---
 

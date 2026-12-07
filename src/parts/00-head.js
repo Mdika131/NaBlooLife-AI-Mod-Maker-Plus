@@ -4,7 +4,7 @@
  * It does not edit the Workshop. It listens for the existing "Make a mod" row
  * in Workshop > Make a mod and opens this enhanced maker instead.
  *
- * Copyright (c) 2026 Mdika131. MIT licensed (this add-on only).
+ * Copyright (c) 2026 Mdika131. Licensed under GNU GPL v3.0 (this add-on only).
  * NaBlooLife and its Workshop belong to their respective authors.
  * ==========================================================================*/
 

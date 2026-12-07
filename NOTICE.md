@@ -16,4 +16,4 @@ no menu row of its own. Generated code is installed through the game's own
 The Workshop's shipped API key is not reused or copied into this project. Bring your own
 key in Settings.
 
-The MIT license in `LICENSE` applies only to the new code in this repository.
+The GNU GPL v3.0 license in `LICENSE` applies only to the new code in this repository.
