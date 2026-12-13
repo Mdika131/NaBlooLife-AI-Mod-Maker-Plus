@@ -13,7 +13,9 @@ public globals (`FL_WORKSHOP`, `FL_MODS_USER`, `MOD_SWITCH`, `sList`, `screen`).
 no menu row of its own. Generated code is installed through the game's own
 `FL_MODS_USER.add()`.
 
-The Workshop's shipped API key is not reused or copied into this project. Bring your own
-key in Settings.
+No API key is copied into this repository. The read-only Workshop stock profile decodes
+the Workshop's shipped UnoRouter/LiteRouter keys from the loaded game script at runtime,
+keeps them in memory only, and never writes them to storage or exports. BYOK profiles use
+the player's own keys.
 
-The GNU GPL v3.0 license in `LICENSE` applies only to the new code in this repository.
+The GNU GPL v3.0-only license in `LICENSE` applies only to the new code in this repository.

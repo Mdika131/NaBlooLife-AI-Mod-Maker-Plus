@@ -166,5 +166,5 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history and
 
 ## License
 
-GNU General Public License v3.0 for this add-on. NaBlooLife, the Workshop, and their original code belong to their
+GNU General Public License v3.0-only for this add-on. NaBlooLife, the Workshop, and their original code belong to their
 respective authors. See [NOTICE.md](NOTICE.md).

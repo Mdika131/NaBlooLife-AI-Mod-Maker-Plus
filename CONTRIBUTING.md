@@ -57,5 +57,5 @@ temp, or `C:`. See [AGENTS.md](AGENTS.md).
 
 ## License
 
-By contributing you agree that your changes are licensed under the GNU GPL v3.0 license in
+By contributing you agree that your changes are licensed under GPL-3.0-only in
 [LICENSE](LICENSE).

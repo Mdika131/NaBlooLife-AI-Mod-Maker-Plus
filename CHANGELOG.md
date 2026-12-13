@@ -7,6 +7,14 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+### Documentation
+
+- Added `docs/AUDIT.md`: a comparison of AI Mod Maker+ and the original Make a mod against
+  real chatbot/agent behaviour, with remaining issues prioritised.
+- Clarified that this project is licensed under **GPL-3.0-only** in the README, NOTICE and
+  source header (the full license text and `package.json` already declared it), and corrected
+  the NOTICE stock-key wording.
+
 ## [1.2.4] — 2026-12-07
 
 ### Fixed
