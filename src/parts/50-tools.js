@@ -461,10 +461,49 @@
     },
   ];
 
+  /* Validate model-supplied tool arguments against the declared JSON schema
+   * (required fields, basic types, enums). Returns a list of problems; an
+   * empty list means the call may proceed to approval/execution. */
+  function validateToolArgs(meta, args) {
+    const problems = [];
+    const schema = (meta && meta.parameters) || {};
+    const props = isObj(schema.properties) ? schema.properties : {};
+    const obj = isObj(args) ? args : {};
+    for (const req of Array.isArray(schema.required) ? schema.required : []) {
+      if (obj[req] === undefined || obj[req] === null || obj[req] === "") problems.push("Missing required parameter: " + req);
+    }
+    const typeOf = (v) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
+    for (const [k, spec] of Object.entries(props)) {
+      if (!(k in obj) || obj[k] === undefined) continue;
+      const v = obj[k];
+      const types = spec && spec.type ? (Array.isArray(spec.type) ? spec.type : [spec.type]) : [];
+      const allowNull = types.includes("null");
+      if (v !== null && types.length && !types.includes(typeOf(v)) && !(types.includes("number") && typeof v === "number")) {
+        problems.push("Parameter " + k + " must be " + types.join("|") + ", got " + typeOf(v));
+        continue;
+      }
+      if (v === null && !allowNull && types.length) problems.push("Parameter " + k + " must not be null");
+      if (spec && Array.isArray(spec.enum) && v !== null && !spec.enum.includes(v)) {
+        problems.push("Parameter " + k + " must be one of: " + spec.enum.join(", "));
+      }
+      if (spec && typeof spec.maxLength === "number" && typeof v === "string" && v.length > spec.maxLength) {
+        problems.push("Parameter " + k + " is longer than " + spec.maxLength + " characters");
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const k of Object.keys(obj)) if (!(k in props)) problems.push("Unexpected parameter: " + k);
+    }
+    return problems;
+  }
+
   async function executeTool(name, args, signal) {
     const meta = (S.toolMap && S.toolMap[name]) || null;
     if (!meta) throw new Error("Unknown tool: " + name);
     const safeArgs = isObj(args) ? args : {};
+    const argProblems = validateToolArgs(meta, safeArgs);
+    if (argProblems.length) {
+      return { content: "Invalid tool arguments. Fix these and try again:\n- " + argProblems.join("\n- "), isError: true, invalidArgs: true };
+    }
     if (meta.kind === "local") {
       const tool = LOCAL_TOOLS.find((t) => t.name === meta.localName);
       if (!tool) throw new Error("Local tool missing: " + meta.localName);

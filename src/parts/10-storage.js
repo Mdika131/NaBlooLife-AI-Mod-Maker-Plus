@@ -77,8 +77,7 @@
   function stripSecrets(c, keepUserKeys, forExport) {
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
-      if (p.stockKey || !keepUserKeys) p.key = "";
-      if (p.stockKey) p.stockKeys = {};
+      if (!keepUserKeys) p.key = "";
       // Headers are kept locally (a gateway may need an auth header) but must
       // never go into a file advertised as "no keys".
       if (forExport) p.headers = cleanHeaders(p.headers);
@@ -94,22 +93,17 @@
     let saved = await dbGet("kv", "config");
     if (!saved) saved = safeJson(lsGet(LS_CONFIG), null);
     S.cfg = mergeConfig(saved);
-    const stockProfile = S.cfg.providers["stock-workshop"];
-    if (stockProfile) {
-      stockProfile.stockKey = true;
-      stockProfile.key = "";
-      stockProfile.base = PROVIDER_PRESETS.literouter.base;
-      stockProfile.models = STOCK_MODELS.slice();
-    }
-    // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
-    // as a starting point; its key is not copied.
+    if (S.cfg.providerId === "stock-workshop" || !S.cfg.providers[S.cfg.providerId]) S.cfg.providerId = "unorouter";
+    // The old stock panel remembered its model. Reuse it only as a starting
+    // point for the matching BYOK preset; no key is involved.
     if (!saved) {
       const oldModel = lsGet("fl-ws-ai-model");
       if (oldModel) {
-        if (isStockModel(oldModel)) S.cfg.providers["stock-workshop"].model = oldModel;
-        const preset = isLiteStockModel(oldModel) ? "literouter" : "unorouter";
-        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = oldModel;
-        S.cfg.model = oldModel;
+        const lite = /^l:/.test(oldModel);
+        const preset = lite ? "literouter" : "unorouter";
+        const bare = lite ? oldModel.slice(2) : oldModel;
+        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = bare;
+        S.cfg.model = bare;
         const oldTheme = lsGet("fl-ws-ai-theme");
         if (["dark", "light", "purple", "hacker", "sunset", "pink", "ocean"].includes(oldTheme)) S.cfg.theme = oldTheme;
       }
@@ -256,82 +250,18 @@
     return S.chat;
   }
 
-  /* The stock maker keeps its API keys in a closure. Read them from the script
-   * the game already loaded, so this add-on never has to ship a key itself.
-   * Both keys are scrambled with the game's own _d() routine; decode the same
-   * way, in memory only. */
-  function unscrambleKey(a, seed) {
-    const n = a.length;
-    let x = seed >>> 0;
-    const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x >>> 8);
-    const k = [];
-    for (let i = 0; i < n; i++) k.push(r() & 255);
-    const p = [];
-    for (let i = 0; i < n; i++) p.push(i);
-    for (let i = n - 1; i > 0; i--) {
-      const j = r() % (i + 1);
-      const t = p[i];
-      p[i] = p[j];
-      p[j] = t;
-    }
-    let o = "";
-    for (let i = 0; i < n; i++) o += String.fromCharCode(((a[p[i]] - (i * 7 + 13)) & 255) ^ k[i]);
-    return o;
-  }
-
-  function keyFromScript(text, name) {
-    const re = new RegExp("\\b(?:const|let|var)\\s+" + name + "\\s*=\\s*([\\s\\S]{0,1600}?);");
-    const m = re.exec(text);
-    if (!m) return "";
-    const rhs = m[1].trim();
-    const lit = /^["']([^"']+)["']$/.exec(rhs);
-    if (lit) return lit[1];
-    const scr = /^[A-Za-z_$][\w$]*\(\s*\[([^\]]*)\]\s*,\s*(\d+)\s*\)$/.exec(rhs);
-    if (!scr) return "";
-    const arr = scr[1].split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n));
-    if (!arr.length) return "";
-    const key = unscrambleKey(arr, Number(scr[2]));
-    // UnoRouter keys look like sk-…; LiteRouter ships a 64-char hex key.
-    // A failed decode must not be used as a key; let the UI say "not found".
-    return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) || /^[0-9a-f]{64}$/i.test(key) ? key : "";
-  }
-
-  async function discoverStockKeys() {
-    const out = { unorouter: "", literouter: "" };
-    try {
-      const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
-      if (!s || !s.src) return out;
-      const res = await fetch(s.src, { cache: "no-store" });
-      if (!res.ok) return out;
-      const text = await res.text();
-      out.unorouter = keyFromScript(text, "AI_KEY");
-      out.literouter = keyFromScript(text, "AI_KEY_L");
-    } catch {}
-    return out;
-  }
-
-  async function discoverStockKey() {
-    const keys = await discoverStockKeys();
-    return keys.unorouter || keys.literouter;
-  }
-
-  async function ensureStockProfile() {
-    const p = S.cfg.providers["stock-workshop"];
-    if (!p) return null;
-    // Always re-read: the Workshop keys can rotate between game versions.
-    const keys = await discoverStockKeys();
-    p.stockKeys = { unorouter: keys.unorouter, literouter: keys.literouter };
-    p.key = keys.unorouter || keys.literouter;
-    const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
-    if (p.key && !hadAnyKey && (S.cfg.providerId === "unorouter" || S.cfg.providerId === "literouter")) {
-      S.cfg.providerId = "stock-workshop";
-      if (S.chat) {
-        S.chat.providerId = "stock-workshop";
-        if (!S.chat.model) S.chat.model = p.model;
+  /* Older chats may reference the removed Workshop stock profile. Point them
+   * at the active BYOK profile instead of dropping them. */
+  function normalizeChatProviders(list) {
+    for (const c of list || []) {
+      if (!c.providerId || c.providerId === "stock-workshop" || !S.cfg.providers[c.providerId]) {
+        c.providerId = S.cfg.providerId;
+        const p = S.cfg.providers[S.cfg.providerId];
+        if (p && !p.model) c.model = "";
+        else if (p && p.model) c.model = p.model;
       }
     }
-    await saveConfig();
-    return p;
+    return list;
   }
 
   async function loadBoot() {
@@ -341,13 +271,13 @@
     await loadConfig();
     S.ui.aiWp = lsGet("fl-ws-ai-wp") || "";
     if (!IG_THEMES[S.cfg.theme]) S.cfg.theme = "dark";
-    await ensureStockProfile();
     if (!S.cfg.migratedLegacy) {
       await migrateLegacy();
       S.cfg.migratedLegacy = true;
       await saveConfig();
     }
     await listChats();
+    normalizeChatProviders(S.chats);
     await ensureChat();
     S.ready = true;
     return S;

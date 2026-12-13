@@ -28,10 +28,18 @@
       wrap.appendChild(box);
       sc.appendChild(wrap);
       const finish = (v) => {
+        document.removeEventListener("keydown", onKey, true);
         wrap.remove();
         if (S.modal && S.modal.wrap === wrap) S.modal = null;
         resolve(v);
       };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          finish(null);
+        }
+      };
+      document.addEventListener("keydown", onKey, true);
       qsa("[data-aipp-modal]", box).forEach((b) => {
         b.onclick = () => finish(buttons[+b.dataset.aippModal].value);
       });
@@ -39,6 +47,12 @@
         if (ev.target === wrap) finish(null);
       };
       S.modal = { wrap, finish };
+      const firstBtn = box.querySelector("[data-aipp-modal]");
+      if (firstBtn) {
+        try {
+          firstBtn.focus();
+        } catch {}
+      }
     });
   }
 
@@ -156,53 +170,38 @@
 
   function providerPanel() {
     const p = settingsProvider();
-    const stock = !!p.stockKey;
     const opts = Object.entries(S.cfg.providers).map(([id, x]) => {
-      const label = x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x) + (x.custom ? " · custom profile" : "");
+      const label = providerLabel(x) + (x.custom ? " · custom profile" : "");
       return '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(label) + "</option>";
     }).join("");
     const presetOpts = Object.entries(PROVIDER_PRESETS).map(([id, x]) => '<option value="' + esc(id) + '"' + (S.ui.newPreset === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("");
-    const datalist = [...new Set(p.stockKey ? STOCK_MODELS : (p.models || []))].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
+    const datalist = [...new Set(p.models || [])].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
     const out = [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
       '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
     ];
-    if (stock) {
-      const keys = p.stockKeys || {};
-      const got = [keys.literouter ? "LiteRouter" : ""].filter(Boolean);
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only. UnoRouter stock is disabled by its owner." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
-    } else {
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
-        '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
-    }
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
+      '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
     out.push(
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
       '<label class="aipp-field"><span>Start from</span><select class="aipp-select" data-aipp-change="newPreset">' + presetOpts + "</select></label>" +
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="add-provider">Add provider</button></div>' +
-      '<p class="aipp-hint">Each profile has its own key, model and endpoint. The Workshop stock profile stays separate and read-only.</p>' +
+      '<p class="aipp-hint">Each profile has its own key, model and endpoint.</p>' +
       "</div></details>",
     );
-    if (stock) {
-      out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">The LiteRouter key and endpoint are taken from the Workshop script and cannot be edited or revealed here. UnoRouter stock models are disabled by their owner.</p>');
-    } else {
-      out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
-      out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
-        '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
-    }
+    out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
+    out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
+      '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
     out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
     out.push('<datalist id="aippModels">' + datalist + "</datalist>");
     out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="models">Browse models</button></div>');
-    if (!stock) {
-      out.push('<p class="aipp-hint">No model list is bundled. Add the key, press <b>Fetch models</b>, then pick one.</p>');
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
-      out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
-        '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
-        '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
-      out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
-    }
+    out.push('<p class="aipp-hint">No model list is bundled. Add the key, press <b>Fetch models</b>, then pick one.</p>');
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
+    out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
+      '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
+      '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
+    out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
     out.push("</div>");
     return out.join("");
   }
@@ -307,18 +306,18 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockL = []; // stock models removed: the game disabled its maker; BYOK only
     const stockU = []; // UnoRouter stock is disabled by its owner (key rejected); LiteRouter stock remains.
     const stockCount = stockL.length + stockU.length;
-    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
+    const own = (p.models || []).filter((m) => match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
-    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x)) + "</option>").join("");
+    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x)) + "</option>").join("");
     const list = gameList();
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and keys come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + ". Only this provider's own models are listed. No models are bundled — fetch or type one.</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
@@ -375,6 +374,7 @@
             '<div class="aipp-listrow">',
             '<div class="t" data-aipp-act="open-chat" data-id="' + esc(c.id) + '"><b>' + esc(c.title || "New mod") + "</b><small>" +
             esc((c.messages || []).length + " messages · " + (c.model || "no model") + " · " + fmtWhen(c.updatedAt)) + "</small></div>",
+            '<button type="button" class="aipp-btn" data-aipp-act="rename-chat" data-id="' + esc(c.id) + '">Rename</button>' +
             '<button type="button" class="aipp-btn danger" data-aipp-act="del-chat" data-id="' + esc(c.id) + '">×</button>',
             "</div>",
           ].join("")).join("")
@@ -580,6 +580,17 @@
         S.ui.chatStick = true;
         renderChat();
       }),
+      "rename-chat": safe(async () => {
+        const c = await getChat(id);
+        if (!c) return;
+        const name = typeof prompt === "function" ? prompt("Chat title:", c.title || "New mod") : "";
+        if (!name || !String(name).trim()) return;
+        c.title = String(name).trim().slice(0, 80);
+        c.titleAuto = false;
+        await saveChat(c);
+        await listChats();
+        renderChats();
+      }),
       "del-chat": safe(async () => {
         const ok = await confirmModal("Delete chat", "<p>Delete this conversation? This cannot be undone.</p>");
         if (!ok) return;
@@ -603,28 +614,6 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
-      "use-stock-key": safe(async () => {
-        const p = await ensureStockProfile();
-        const keys = (p && p.stockKeys) || {};
-        if (!p || !(keys.literouter || keys.unorouter)) return toast("Stock key", "Could not read the keys from the Workshop script. Open the Workshop in the game first.", true);
-        S.cfg.providerId = p.id;
-        if (S.chat) {
-          S.chat.providerId = p.id;
-          if (!isStockModel(chatModel())) S.chat.model = p.model;
-        }
-        S.ui.status = "";
-        await saveConfig();
-        if (S.chat) await saveChat(S.chat);
-        renderChat();
-        toast("Workshop stock", "Using the Workshop's built-in keys and stock models.");
-      }),
-      "refresh-stock-key": safe(async () => {
-        const p = await ensureStockProfile();
-        const keys = (p && p.stockKeys) || {};
-        const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
-        toast("Stock key", got.length ? "Loaded from the Workshop script: " + got.join(" + ") + "." : "Not found in the loaded Workshop script.");
-        renderSettings();
-      }),
       "add-provider": safe(async () => {
         const preset = S.ui.newPreset || "openrouter";
         const name = typeof prompt === "function" ? prompt("Name for the new provider:", PROVIDER_PRESETS[preset].name) : "";
@@ -785,6 +774,20 @@
         if (inp) inp.focus();
       },
       retry: safe(() => regenerateLast()),
+      "copy-diag": safe(async () => {
+        const cp = S.chat && S.chat.resume;
+        const text = [
+          "AI Mod Maker+ diagnostics",
+          "version: " + VERSION,
+          "when: " + nowIso(),
+          "error: " + ((msg && msg.errorText) || "unknown"),
+          "model: " + ((msg && msg.model) || activeModel()),
+          "provider: " + ((msg && providerById(msg.providerId)) ? providerLabel(providerById(msg.providerId)) : providerLabel(activeProvider())),
+          "resume stage: " + (cp ? cp.stage : "none"),
+          "chat: " + (S.chat ? S.chat.id : "none"),
+        ].join("\n");
+        toast("Diagnostics", (await copyText(text)) ? "Copied (no keys included)." : "Could not copy.");
+      }),
       regenerate: safe(async () => {
         if (S.run) return toast("Still working", "Wait for the current reply to finish.");
         const last = S.chat ? [...(S.chat.messages || [])].reverse().find((m) => m.role === "assistant") : null;
@@ -996,28 +999,65 @@
     }
   }
 
+  function onWorkshopRowClick(e) {
+    if (!S.enabled) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const row = t.closest('[data-w="ai"]');
+    if (!row) return;
+    const list = gameList();
+    if (!list || !list.contains(row)) return;
+    if (S.view === "chat" && Date.now() - S.openedAt < 500) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    openPlus("workshop");
+  }
+
   function installRowHook() {
     if (S.hooked) return;
     S.hooked = true;
-    // Workshop's own row has a plain onclick. A capture listener on document
-    // runs first and stops it, so the workshop file never needs to be edited.
-    document.addEventListener(
-      "click",
-      (e) => {
-        const t = e.target;
-        if (!t || !t.closest) return;
-        const row = t.closest('[data-w="ai"]');
-        if (!row) return;
-        const list = gameList();
-        if (!list || !list.contains(row)) return;
-        if (S.view === "chat" && Date.now() - S.openedAt < 500) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        openPlus();
-      },
-      true,
-    );
+    // Legacy path: if the game ever re-adds its Make a mod row, capture it before
+    // its plain onclick so the workshop file never needs to be edited.
+    document.addEventListener("click", onWorkshopRowClick, true);
+  }
+
+  /* Standalone entry point: our own Main Menu row in the Custom Mods section.
+   * MOD_SWITCH.menuRow is idempotent by id and sorted by order, so re-adding on
+   * every menu open is safe when the row was rebuilt. */
+  function installMenuHook() {
+    if (S.menuHooked) return;
+    if (typeof openMainMenu !== "function" || !window.MOD_SWITCH || typeof MOD_SWITCH.menuRow !== "function") return;
+    S.menuHooked = true;
+    const orig = openMainMenu;
+    openMainMenu = function () {
+      const r = orig.apply(this, arguments);
+      try {
+        if (S.enabled) MOD_SWITCH.menuRow("aippRow", 5, "AI Mod Maker+", "Chat with an AI and build a mod", () => openPlus("menu"));
+      } catch (e) {
+        console.warn("[aipp] menu row", e);
+      }
+      return r;
+    };
+    try {
+      const title = gameTitle();
+      if (title && String(title.textContent || "").trim() === "MAIN MENU") {
+        MOD_SWITCH.menuRow("aippRow", 5, "AI Mod Maker+", "Chat with an AI and build a mod", () => openPlus("menu"));
+      }
+    } catch {}
+  }
+
+  function removeHooks() {
+    document.removeEventListener("click", onWorkshopRowClick, true);
+    S.hooked = false;
+    if (S.navObserver) {
+      try {
+        S.navObserver.disconnect();
+      } catch {}
+      S.navObserver = null;
+    }
+    const row = document.getElementById("aippRow");
+    if (row) row.remove();
   }
 
   function installNavObserver() {

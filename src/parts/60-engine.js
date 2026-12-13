@@ -16,21 +16,9 @@
     return (S.chat && S.chat.mode) || S.cfg.mode || "deep";
   }
 
-  /* If the chosen profile has no key but the Workshop's stock profile does,
-   * use that instead of failing. The key is read from the game at runtime. */
+  /* BYOK only: the game removed its maker, so there is no built-in key to fall back to. */
   function ensureKeyedProvider() {
-    const current = activeProvider();
-    if (current && (current.key || (current.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(current.base)))) return current;
-    const stock = S.cfg.providers["stock-workshop"];
-    if (!stock || !stock.key) return current;
-    S.cfg.providerId = stock.id;
-    if (S.chat) {
-      S.chat.providerId = stock.id;
-      if (!isStockModel(chatModel())) S.chat.model = stock.model;
-    }
-    saveConfigSoon();
-    if (S.chat) saveChatSoon(S.chat);
-    return stock;
+    return activeProvider();
   }
 
   function messageToNeutral(m, shortCode, includeImages) {
@@ -67,6 +55,7 @@
     const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
     const kept = [];
     let tokens = 0;
+    const keptIdx = new Set();
     for (let i = sliced.length - 1; i >= 0; i--) {
       const m = sliced[i];
       const shortCode = m.role === "assistant" && m.code && m !== lastCodeMsg ? 2000 : 0;
@@ -74,9 +63,19 @@
       const est = estimateTokens(JSON.stringify(neutral)) + ((neutral.images || []).length * 1200);
       if (kept.length && tokens + est > budget) break;
       kept.unshift(neutral);
+      keptIdx.add(i);
       tokens += est;
     }
     while (kept.length > 1 && kept[0].role !== "user") kept.shift();
+    const droppedReqs = sliced
+      .filter((m, i) => !keptIdx.has(i) && m.role === "user" && String(m.content || "").trim())
+      .map((m) => "- " + truncate(String(m.content).replace(/\s+/g, " "), 160));
+    if (droppedReqs.length) {
+      kept.unshift({
+        role: "user",
+        content: "[Earlier conversation compacted to fit the context budget. Earlier requests:\n" + droppedReqs.slice(-12).join("\n") + "]",
+      });
+    }
     return kept;
   }
 
@@ -144,30 +143,36 @@
     };
   }
 
+  /* Planner/reviewer stages ask for JSON only. If the first reply is not
+   * parseable JSON, retry once with the error spelled out (the pattern real
+   * agent SDKs use for structured outputs) instead of shipping garbage. */
+  async function completeJson(p, system, input, maxTokens, temperature, signal) {
+    const ask = (extra) =>
+      complete({
+        provider: p,
+        system,
+        messages: [{ role: "user", content: input + extra }],
+        maxTokens,
+        temperature,
+        signal,
+      });
+    const first = await ask("");
+    const parsed = jsonFromText(first.text);
+    if (parsed) return { json: parsed, text: first.text };
+    const second = await ask("\n\nYour previous reply was not valid JSON. Reply with ONLY one JSON object now — no prose, no markdown fences.");
+    return { json: jsonFromText(second.text), text: second.text || first.text };
+  }
+
   async function planStage(p, chat, request, tools, signal) {
     const input = buildPlanInput(chat, request, tools);
-    const res = await complete({
-      provider: p,
-      system: PLANNER_SYSTEM,
-      messages: [{ role: "user", content: input }],
-      maxTokens: 1600,
-      temperature: 0.2,
-      signal,
-    });
-    return normalizePlan(jsonFromText(res.text) || res.text);
+    const r = await completeJson(p, PLANNER_SYSTEM, input, 1600, 0.2, signal);
+    return normalizePlan(r.json || r.text);
   }
 
   async function critiqueStage(p, chat, request, plan, code, staticCheck, signal) {
     const input = buildCritiqueInput({ chat, request, plan, code, staticIssues: staticCheck.issues });
-    const res = await complete({
-      provider: p,
-      system: CRITIC_SYSTEM,
-      messages: [{ role: "user", content: input }],
-      maxTokens: 2600,
-      temperature: 0.1,
-      signal,
-    });
-    return normalizeReview(jsonFromText(res.text), staticCheck);
+    const r = await completeJson(p, CRITIC_SYSTEM, input, 2600, 0.1, signal);
+    return normalizeReview(r.json, staticCheck);
   }
 
   async function repairStage(p, code, issues, signal) {
@@ -478,7 +483,7 @@
     if (!p) throw new Error("No provider selected.");
     if (!chat.model && !p.model) throw new Error("Pick a model in Settings.");
     if (p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base) === false && !p.key) {
-      throw new Error("This profile needs an API key. Use the Workshop stock profile, or add your own key in Settings.");
+      throw new Error("This profile needs an API key. Add your own key in Settings.");
     }
     const c = cp || newRunCheckpoint(chat, request, p);
     if (!["plan", "write", "review", "repair", "done"].includes(c.stage)) {

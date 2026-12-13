@@ -232,7 +232,7 @@
     sfx("choice");
     if (S.view === "chat") {
       teardown();
-      if (window.FL_WORKSHOP && typeof FL_WORKSHOP.open === "function") FL_WORKSHOP.open();
+      if (S.openedVia === "workshop" && window.FL_WORKSHOP && typeof FL_WORKSHOP.open === "function") FL_WORKSHOP.open();
       else if (typeof openMainMenu === "function") openMainMenu();
       return;
     }
@@ -271,11 +271,6 @@
     const p = activeProvider();
     const own = (p && p.models ? p.models : []).filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
-    if (p && p.stockKey) {
-      const current = chatModel();
-      const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
-      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS.map(opt).join("") + "</optgroup>";
-    }
     const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
     return placeholder + '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
@@ -317,9 +312,8 @@
 
   function introHtml() {
     if (!keyReady()) {
-      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile. Use the Workshop\'s built-in key, or add your own in Settings.</div>' +
-        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="use-stock-key">Use Workshop stock key</button>' +
-        '<button type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
+      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile yet. Add your own key in Settings — this standalone mod ships no key.</div>' +
+        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
     }
     if (!modelReady()) {
       return '<div class="ig-hint" style="margin-top:14px">No model selected. Fetch the provider\'s models, or type a model id in Settings.</div>' +
@@ -435,6 +429,7 @@
     if (m.error) {
       return time + '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col"><div class="ig-b ierr">' +
         esc(m.errorText || "Something went wrong.") + '</div><div class="iact"><button type="button" data-aipp-act="retry">Retry</button>' +
+        '<button type="button" data-aipp-act="copy-diag" data-id="' + id + '">Copy diagnostics</button>' +
         (S.chat && S.chat.resume ? '<button type="button" class="pri" data-aipp-act="resume">Continue</button>' : "") +
         "</div></div></div>";
     }

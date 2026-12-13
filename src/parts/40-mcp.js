@@ -172,7 +172,7 @@
 
     if (S.cfg.localTools && Array.isArray(LOCAL_TOOLS)) {
       for (const t of LOCAL_TOOLS) {
-        add(t.name, { description: t.description, parameters: t.parameters }, { kind: "local", localName: t.name, label: t.name });
+        add(t.name, { description: t.description, parameters: t.parameters }, { kind: "local", localName: t.name, label: t.name, parameters: t.parameters });
       }
     }
     for (const server of S.cfg.mcpServers) {
@@ -186,7 +186,7 @@
         add(safeBase, {
           description: "[" + server.name + "] " + String(tool.description || tool.name).replace(/\s+/g, " ").slice(0, 700),
           parameters: tool.inputSchema || tool.parameters || { type: "object", properties: {} },
-        }, { kind: "mcp", serverId: server.id, realName: tool.name, label: server.name + " · " + tool.name });
+        }, { kind: "mcp", serverId: server.id, realName: tool.name, label: server.name + " · " + tool.name, parameters: tool.inputSchema || tool.parameters || { type: "object", properties: {} } });
       }
     }
     S.toolMap = map;

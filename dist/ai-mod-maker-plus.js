@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.5";
+  const VERSION = "1.3.0";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -166,86 +166,24 @@
 
   /* ------------------------------------------------------------------ config */
 
-  /* The exact model lists the stock workshop ships with. Kept separate so they
-   * are always available, even if the player renames or removes that provider.
-   * UnoRouter ids are plain; LiteRouter ids carry the game's "l:" prefix. */
-  const STOCK_MODELS_U = [
-    "deepseek-v4.1-flash:free",
-    "gemini-3.6-flash:free",
-    "gemini-3.5-flash-lite:free",
-    "gemini-3.1-flash-lite:free",
-    "glm-4.5-flash:free",
-    "gpt-6:free",
-    "gemma-4-31b:free",
-    "gemma-4-26b:free",
-    "gemma-4-26b-a4b-it-chimerax:free",
-    "gemma-4-26b-a4b-it-darksoul:free",
-    "gemma-4-26b-a4b-it-luminous:free",
-    "gemma-4-26b-a4b-it-meromero:free",
-    "gemma-4-26b-a4b-it-moonlight:free",
-    "xing4.0-29b-a4b:free",
-    "allam-2-7b:free",
-  ];
-  const STOCK_MODELS_L = [
-    "l:deepseek-flash-cheap:free",
-    "l:deepseek-flash:free",
-    "l:deepseek-v3.1:free",
-    "l:deepseek-v3.2:free",
-    "l:deepseek-v4-flash-0731-cheap:free",
-    "l:deepseek-v4-flash-0731:free",
-    "l:deepseek-v4-flash-cheap:free",
-    "l:deepseek-v4-flash:free",
-    "l:deepseek-v4.1-flash-1017:free",
-    "l:deepseek-v4.1-flash-cheap:free",
-    "l:deepseek-v4.1-flash:free",
-    "l:glm-5.1-cheap:free",
-    "l:glm-5.2-cheap:free",
-    "l:glm-5.3-flash-cheap:free",
-    "l:glm-5.3-flash:free",
-    "l:hy4-flash:free",
-    "l:kimi-k2.6-cheap:free",
-    "l:kimi-k2.7-code-cheap:free",
-    "l:llama-3.3-70b-instruct:free",
-    "l:magistral-small:free",
-    "l:minimax-m2.5:free",
-    "l:minimax-m2.7:free",
-    "l:minimax-m2:free",
-    "l:minimax-m3.1-flash:free",
-    "l:ministral-3-14b-instruct:free",
-    "l:ministral-3-8b-instruct:free",
-    "l:ministral-3b-2512:free",
-    "l:mistral-large-3:free",
-    "l:muse-spark-1.2-contributor:free",
-    "l:mythomax-l2-13b:free",
-    "l:openai-gpt-oss-20b:free",
-    "l:openai-gpt-oss-safeguard-20b:free",
-    "l:qwen3-32b:free",
-    "l:qwen3-coder-30b-a3b-instruct:free",
-    "l:qwen3-coder-next:free",
-    "l:qwen3-next-80b-a3b-instruct:free",
-  ];
-    const STOCK_MODELS = STOCK_MODELS_L.slice();
-  /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
-  const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
-  const isLiteStockModel = (m) => String(m || "").startsWith("l:");
+  /* No model ids are bundled. The game removed its maker and disabled its stock keys,
+   * so this standalone mod is BYOK-only: models come from Fetch models or the player. */
 
   const PROVIDER_PRESETS = {
     unorouter: {
-      stock: true,
       name: "UnoRouter",
       type: "openai",
       base: "https://api.unorouter.com/v1",
       model: "",
-      note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      note: "Use your own UnoRouter key. (The game's built-in UnoRouter key was disabled by its owner.)",
       models: [],
     },
     literouter: {
-      stock: true,
       name: "LiteRouter",
       type: "openai",
       base: "https://api.literouter.com/v1",
       model: "",
-      note: "The second router the stock Mod maker uses (its ids start with l:). Your key is yours; the built-in Workshop profile is separate.",
+      note: "Use your own LiteRouter key.",
       models: [],
     },
     openrouter: {
@@ -337,7 +275,6 @@
         id,
         name: p.name,
         label: p.name,
-        stock: !!p.stock,
         custom: false,
         type: p.type,
         base: p.base,
@@ -349,27 +286,11 @@
         note: p.note,
       };
     }
-    providers["stock-workshop"] = {
-      id: "stock-workshop",
-      name: "Workshop stock models",
-      label: "Workshop stock",
-      stock: true,
-      stockKey: true,
-      custom: false,
-      type: "openai",
-      base: PROVIDER_PRESETS.literouter.base,
-      key: "",
-      model: STOCK_DEFAULT_MODEL,
-      models: STOCK_MODELS.slice(),
-      stockKeys: { unorouter: "", literouter: "" },
-      headers: {},
-      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default. UnoRouter stock is disabled by its owner, so only LiteRouter stock models are offered.",
-    };
     return {
       schema: 1,
-      providerId: "stock-workshop",
+      providerId: "unorouter",
       providers,
-      model: STOCK_DEFAULT_MODEL,
+      model: "",
       systemPromptPreset: "balanced",
       systemPrompt: "",
       customPrompts: [],
@@ -401,8 +322,8 @@
     out.providers = { ...base.providers };
     if (isObj(saved.providers)) {
       for (const [id, p] of Object.entries(saved.providers)) {
-        if (!isObj(p)) continue;
-        out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, stock: false, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
+        if (!isObj(p) || id === "stock-workshop") continue;
+        out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
         if (!isObj(out.providers[id].headers)) out.providers[id].headers = {};
         if (!Array.isArray(out.providers[id].models)) out.providers[id].models = [];
         if (!isObj(out.providers[id].modelMeta)) out.providers[id].modelMeta = {};
@@ -436,15 +357,13 @@
   }
 
   const providerLabel = (p) => (p && (p.label || p.name)) || "Provider";
-  const isStockModel = (m) => STOCK_MODELS.includes(String(m || ""));
-
   /* Chat-only. Vision / image-to-text models stay available; pure image
    * generators are filtered out of every model list. */
   const IMAGE_GEN_RE = /(dall[-_]?e|gpt[-_]?image|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
   const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
 
   /* Several profiles can share one preset: two OpenRouter keys, a work key
-   * and a personal key, or a local Ollama endpoint next to the stock one. */
+   * and a personal key, or a local Ollama endpoint next to a cloud one. */
   function addProviderProfile(presetId, name) {
     const base = PROVIDER_PRESETS[presetId] || PROVIDER_PRESETS.custom;
     const id = uid("prov");
@@ -454,7 +373,6 @@
       id,
       name: label,
       label,
-      stock: !!base.stock,
       custom: true,
       type: base.type,
       base: base.base,
@@ -475,7 +393,7 @@
 
   function removeProviderProfile(id) {
     const ids = Object.keys(S.cfg.providers);
-    if (!S.cfg.providers[id] || S.cfg.providers[id].stockKey) return false;
+    if (!S.cfg.providers[id]) return false;
     if (ids.length <= 1) return false;
     delete S.cfg.providers[id];
     if (S.cfg.providerId === id) S.cfg.providerId = ids.find((x) => x !== id) || Object.keys(S.cfg.providers)[0];
@@ -488,7 +406,7 @@
 
   function renameProviderProfile(id, name) {
     const p = S.cfg.providers[id];
-    if (!p || p.stockKey || !String(name || "").trim()) return false;
+    if (!p || !String(name || "").trim()) return false;
     p.label = String(name).trim().slice(0, 40);
     p.name = p.label;
     return true;
@@ -535,6 +453,9 @@
     modal: null,
     composerObserver: null,
     hooked: false,
+    menuHooked: false,
+    enabled: true,
+    openedVia: "menu",
     openedAt: 0,
   };
 
@@ -663,8 +584,7 @@
   function stripSecrets(c, keepUserKeys, forExport) {
     const copy = deepClone(c);
     for (const p of Object.values(copy.providers || {})) {
-      if (p.stockKey || !keepUserKeys) p.key = "";
-      if (p.stockKey) p.stockKeys = {};
+      if (!keepUserKeys) p.key = "";
       // Headers are kept locally (a gateway may need an auth header) but must
       // never go into a file advertised as "no keys".
       if (forExport) p.headers = cleanHeaders(p.headers);
@@ -680,22 +600,17 @@
     let saved = await dbGet("kv", "config");
     if (!saved) saved = safeJson(lsGet(LS_CONFIG), null);
     S.cfg = mergeConfig(saved);
-    const stockProfile = S.cfg.providers["stock-workshop"];
-    if (stockProfile) {
-      stockProfile.stockKey = true;
-      stockProfile.key = "";
-      stockProfile.base = PROVIDER_PRESETS.literouter.base;
-      stockProfile.models = STOCK_MODELS.slice();
-    }
-    // The stock panel remembers the model under fl-ws-ai-model. Reuse it only
-    // as a starting point; its key is not copied.
+    if (S.cfg.providerId === "stock-workshop" || !S.cfg.providers[S.cfg.providerId]) S.cfg.providerId = "unorouter";
+    // The old stock panel remembered its model. Reuse it only as a starting
+    // point for the matching BYOK preset; no key is involved.
     if (!saved) {
       const oldModel = lsGet("fl-ws-ai-model");
       if (oldModel) {
-        if (isStockModel(oldModel)) S.cfg.providers["stock-workshop"].model = oldModel;
-        const preset = isLiteStockModel(oldModel) ? "literouter" : "unorouter";
-        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = oldModel;
-        S.cfg.model = oldModel;
+        const lite = /^l:/.test(oldModel);
+        const preset = lite ? "literouter" : "unorouter";
+        const bare = lite ? oldModel.slice(2) : oldModel;
+        if (S.cfg.providers[preset]) S.cfg.providers[preset].model = bare;
+        S.cfg.model = bare;
         const oldTheme = lsGet("fl-ws-ai-theme");
         if (["dark", "light", "purple", "hacker", "sunset", "pink", "ocean"].includes(oldTheme)) S.cfg.theme = oldTheme;
       }
@@ -842,82 +757,18 @@
     return S.chat;
   }
 
-  /* The stock maker keeps its API keys in a closure. Read them from the script
-   * the game already loaded, so this add-on never has to ship a key itself.
-   * Both keys are scrambled with the game's own _d() routine; decode the same
-   * way, in memory only. */
-  function unscrambleKey(a, seed) {
-    const n = a.length;
-    let x = seed >>> 0;
-    const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x >>> 8);
-    const k = [];
-    for (let i = 0; i < n; i++) k.push(r() & 255);
-    const p = [];
-    for (let i = 0; i < n; i++) p.push(i);
-    for (let i = n - 1; i > 0; i--) {
-      const j = r() % (i + 1);
-      const t = p[i];
-      p[i] = p[j];
-      p[j] = t;
-    }
-    let o = "";
-    for (let i = 0; i < n; i++) o += String.fromCharCode(((a[p[i]] - (i * 7 + 13)) & 255) ^ k[i]);
-    return o;
-  }
-
-  function keyFromScript(text, name) {
-    const re = new RegExp("\\b(?:const|let|var)\\s+" + name + "\\s*=\\s*([\\s\\S]{0,1600}?);");
-    const m = re.exec(text);
-    if (!m) return "";
-    const rhs = m[1].trim();
-    const lit = /^["']([^"']+)["']$/.exec(rhs);
-    if (lit) return lit[1];
-    const scr = /^[A-Za-z_$][\w$]*\(\s*\[([^\]]*)\]\s*,\s*(\d+)\s*\)$/.exec(rhs);
-    if (!scr) return "";
-    const arr = scr[1].split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n));
-    if (!arr.length) return "";
-    const key = unscrambleKey(arr, Number(scr[2]));
-    // UnoRouter keys look like sk-…; LiteRouter ships a 64-char hex key.
-    // A failed decode must not be used as a key; let the UI say "not found".
-    return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) || /^[0-9a-f]{64}$/i.test(key) ? key : "";
-  }
-
-  async function discoverStockKeys() {
-    const out = { unorouter: "", literouter: "" };
-    try {
-      const s = [...document.scripts].find((x) => /scripts\/tools\/workshop\.js/i.test(x.src || ""));
-      if (!s || !s.src) return out;
-      const res = await fetch(s.src, { cache: "no-store" });
-      if (!res.ok) return out;
-      const text = await res.text();
-      out.unorouter = keyFromScript(text, "AI_KEY");
-      out.literouter = keyFromScript(text, "AI_KEY_L");
-    } catch {}
-    return out;
-  }
-
-  async function discoverStockKey() {
-    const keys = await discoverStockKeys();
-    return keys.unorouter || keys.literouter;
-  }
-
-  async function ensureStockProfile() {
-    const p = S.cfg.providers["stock-workshop"];
-    if (!p) return null;
-    // Always re-read: the Workshop keys can rotate between game versions.
-    const keys = await discoverStockKeys();
-    p.stockKeys = { unorouter: keys.unorouter, literouter: keys.literouter };
-    p.key = keys.unorouter || keys.literouter;
-    const hadAnyKey = Object.values(S.cfg.providers).some((x) => x.id !== "stock-workshop" && x.key);
-    if (p.key && !hadAnyKey && (S.cfg.providerId === "unorouter" || S.cfg.providerId === "literouter")) {
-      S.cfg.providerId = "stock-workshop";
-      if (S.chat) {
-        S.chat.providerId = "stock-workshop";
-        if (!S.chat.model) S.chat.model = p.model;
+  /* Older chats may reference the removed Workshop stock profile. Point them
+   * at the active BYOK profile instead of dropping them. */
+  function normalizeChatProviders(list) {
+    for (const c of list || []) {
+      if (!c.providerId || c.providerId === "stock-workshop" || !S.cfg.providers[c.providerId]) {
+        c.providerId = S.cfg.providerId;
+        const p = S.cfg.providers[S.cfg.providerId];
+        if (p && !p.model) c.model = "";
+        else if (p && p.model) c.model = p.model;
       }
     }
-    await saveConfig();
-    return p;
+    return list;
   }
 
   async function loadBoot() {
@@ -927,13 +778,13 @@
     await loadConfig();
     S.ui.aiWp = lsGet("fl-ws-ai-wp") || "";
     if (!IG_THEMES[S.cfg.theme]) S.cfg.theme = "dark";
-    await ensureStockProfile();
     if (!S.cfg.migratedLegacy) {
       await migrateLegacy();
       S.cfg.migratedLegacy = true;
       await saveConfig();
     }
     await listChats();
+    normalizeChatProviders(S.chats);
     await ensureChat();
     S.ready = true;
     return S;
@@ -1417,13 +1268,6 @@
    * stock-maker marker and is never sent to the API. */
   function stockRoute(p, model) {
     const m = String(model || "");
-    const keys = (p && p.stockKeys) || {};
-    if (p && p.stockKey && isLiteStockModel(m)) {
-      return { base: PROVIDER_PRESETS.literouter.base, key: keys.literouter || "", model: m.slice(2) };
-    }
-    if (p && p.stockKey) {
-      return { base: PROVIDER_PRESETS.unorouter.base, key: keys.unorouter || p.key || "", model: m };
-    }
     return { base: baseUrl(p), key: p && p.key, model: m };
   }
 
@@ -2065,7 +1909,6 @@
   /* ------------------------------------------------------------ model list */
 
   async function fetchModels(p) {
-    if (p && p.stockKey) throw new Error("The Workshop stock list is managed by the game. Pick one of its models instead.");
     const ab = makeAbort(null);
     const h = authHeaders(p);
     try {
@@ -2308,7 +2151,7 @@
 
     if (S.cfg.localTools && Array.isArray(LOCAL_TOOLS)) {
       for (const t of LOCAL_TOOLS) {
-        add(t.name, { description: t.description, parameters: t.parameters }, { kind: "local", localName: t.name, label: t.name });
+        add(t.name, { description: t.description, parameters: t.parameters }, { kind: "local", localName: t.name, label: t.name, parameters: t.parameters });
       }
     }
     for (const server of S.cfg.mcpServers) {
@@ -2322,7 +2165,7 @@
         add(safeBase, {
           description: "[" + server.name + "] " + String(tool.description || tool.name).replace(/\s+/g, " ").slice(0, 700),
           parameters: tool.inputSchema || tool.parameters || { type: "object", properties: {} },
-        }, { kind: "mcp", serverId: server.id, realName: tool.name, label: server.name + " · " + tool.name });
+        }, { kind: "mcp", serverId: server.id, realName: tool.name, label: server.name + " · " + tool.name, parameters: tool.inputSchema || tool.parameters || { type: "object", properties: {} } });
       }
     }
     S.toolMap = map;
@@ -2813,10 +2656,49 @@
     },
   ];
 
+  /* Validate model-supplied tool arguments against the declared JSON schema
+   * (required fields, basic types, enums). Returns a list of problems; an
+   * empty list means the call may proceed to approval/execution. */
+  function validateToolArgs(meta, args) {
+    const problems = [];
+    const schema = (meta && meta.parameters) || {};
+    const props = isObj(schema.properties) ? schema.properties : {};
+    const obj = isObj(args) ? args : {};
+    for (const req of Array.isArray(schema.required) ? schema.required : []) {
+      if (obj[req] === undefined || obj[req] === null || obj[req] === "") problems.push("Missing required parameter: " + req);
+    }
+    const typeOf = (v) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
+    for (const [k, spec] of Object.entries(props)) {
+      if (!(k in obj) || obj[k] === undefined) continue;
+      const v = obj[k];
+      const types = spec && spec.type ? (Array.isArray(spec.type) ? spec.type : [spec.type]) : [];
+      const allowNull = types.includes("null");
+      if (v !== null && types.length && !types.includes(typeOf(v)) && !(types.includes("number") && typeof v === "number")) {
+        problems.push("Parameter " + k + " must be " + types.join("|") + ", got " + typeOf(v));
+        continue;
+      }
+      if (v === null && !allowNull && types.length) problems.push("Parameter " + k + " must not be null");
+      if (spec && Array.isArray(spec.enum) && v !== null && !spec.enum.includes(v)) {
+        problems.push("Parameter " + k + " must be one of: " + spec.enum.join(", "));
+      }
+      if (spec && typeof spec.maxLength === "number" && typeof v === "string" && v.length > spec.maxLength) {
+        problems.push("Parameter " + k + " is longer than " + spec.maxLength + " characters");
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const k of Object.keys(obj)) if (!(k in props)) problems.push("Unexpected parameter: " + k);
+    }
+    return problems;
+  }
+
   async function executeTool(name, args, signal) {
     const meta = (S.toolMap && S.toolMap[name]) || null;
     if (!meta) throw new Error("Unknown tool: " + name);
     const safeArgs = isObj(args) ? args : {};
+    const argProblems = validateToolArgs(meta, safeArgs);
+    if (argProblems.length) {
+      return { content: "Invalid tool arguments. Fix these and try again:\n- " + argProblems.join("\n- "), isError: true, invalidArgs: true };
+    }
     if (meta.kind === "local") {
       const tool = LOCAL_TOOLS.find((t) => t.name === meta.localName);
       if (!tool) throw new Error("Local tool missing: " + meta.localName);
@@ -2965,21 +2847,9 @@
     return (S.chat && S.chat.mode) || S.cfg.mode || "deep";
   }
 
-  /* If the chosen profile has no key but the Workshop's stock profile does,
-   * use that instead of failing. The key is read from the game at runtime. */
+  /* BYOK only: the game removed its maker, so there is no built-in key to fall back to. */
   function ensureKeyedProvider() {
-    const current = activeProvider();
-    if (current && (current.key || (current.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(current.base)))) return current;
-    const stock = S.cfg.providers["stock-workshop"];
-    if (!stock || !stock.key) return current;
-    S.cfg.providerId = stock.id;
-    if (S.chat) {
-      S.chat.providerId = stock.id;
-      if (!isStockModel(chatModel())) S.chat.model = stock.model;
-    }
-    saveConfigSoon();
-    if (S.chat) saveChatSoon(S.chat);
-    return stock;
+    return activeProvider();
   }
 
   function messageToNeutral(m, shortCode, includeImages) {
@@ -3016,6 +2886,7 @@
     const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
     const kept = [];
     let tokens = 0;
+    const keptIdx = new Set();
     for (let i = sliced.length - 1; i >= 0; i--) {
       const m = sliced[i];
       const shortCode = m.role === "assistant" && m.code && m !== lastCodeMsg ? 2000 : 0;
@@ -3023,9 +2894,19 @@
       const est = estimateTokens(JSON.stringify(neutral)) + ((neutral.images || []).length * 1200);
       if (kept.length && tokens + est > budget) break;
       kept.unshift(neutral);
+      keptIdx.add(i);
       tokens += est;
     }
     while (kept.length > 1 && kept[0].role !== "user") kept.shift();
+    const droppedReqs = sliced
+      .filter((m, i) => !keptIdx.has(i) && m.role === "user" && String(m.content || "").trim())
+      .map((m) => "- " + truncate(String(m.content).replace(/\s+/g, " "), 160));
+    if (droppedReqs.length) {
+      kept.unshift({
+        role: "user",
+        content: "[Earlier conversation compacted to fit the context budget. Earlier requests:\n" + droppedReqs.slice(-12).join("\n") + "]",
+      });
+    }
     return kept;
   }
 
@@ -3093,30 +2974,36 @@
     };
   }
 
+  /* Planner/reviewer stages ask for JSON only. If the first reply is not
+   * parseable JSON, retry once with the error spelled out (the pattern real
+   * agent SDKs use for structured outputs) instead of shipping garbage. */
+  async function completeJson(p, system, input, maxTokens, temperature, signal) {
+    const ask = (extra) =>
+      complete({
+        provider: p,
+        system,
+        messages: [{ role: "user", content: input + extra }],
+        maxTokens,
+        temperature,
+        signal,
+      });
+    const first = await ask("");
+    const parsed = jsonFromText(first.text);
+    if (parsed) return { json: parsed, text: first.text };
+    const second = await ask("\n\nYour previous reply was not valid JSON. Reply with ONLY one JSON object now — no prose, no markdown fences.");
+    return { json: jsonFromText(second.text), text: second.text || first.text };
+  }
+
   async function planStage(p, chat, request, tools, signal) {
     const input = buildPlanInput(chat, request, tools);
-    const res = await complete({
-      provider: p,
-      system: PLANNER_SYSTEM,
-      messages: [{ role: "user", content: input }],
-      maxTokens: 1600,
-      temperature: 0.2,
-      signal,
-    });
-    return normalizePlan(jsonFromText(res.text) || res.text);
+    const r = await completeJson(p, PLANNER_SYSTEM, input, 1600, 0.2, signal);
+    return normalizePlan(r.json || r.text);
   }
 
   async function critiqueStage(p, chat, request, plan, code, staticCheck, signal) {
     const input = buildCritiqueInput({ chat, request, plan, code, staticIssues: staticCheck.issues });
-    const res = await complete({
-      provider: p,
-      system: CRITIC_SYSTEM,
-      messages: [{ role: "user", content: input }],
-      maxTokens: 2600,
-      temperature: 0.1,
-      signal,
-    });
-    return normalizeReview(jsonFromText(res.text), staticCheck);
+    const r = await completeJson(p, CRITIC_SYSTEM, input, 2600, 0.1, signal);
+    return normalizeReview(r.json, staticCheck);
   }
 
   async function repairStage(p, code, issues, signal) {
@@ -3427,7 +3314,7 @@
     if (!p) throw new Error("No provider selected.");
     if (!chat.model && !p.model) throw new Error("Pick a model in Settings.");
     if (p.type !== "google" && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(p.base) === false && !p.key) {
-      throw new Error("This profile needs an API key. Use the Workshop stock profile, or add your own key in Settings.");
+      throw new Error("This profile needs an API key. Add your own key in Settings.");
     }
     const c = cp || newRunCheckpoint(chat, request, p);
     if (!["plan", "write", "review", "repair", "done"].includes(c.stage)) {
@@ -3968,7 +3855,7 @@
     sfx("choice");
     if (S.view === "chat") {
       teardown();
-      if (window.FL_WORKSHOP && typeof FL_WORKSHOP.open === "function") FL_WORKSHOP.open();
+      if (S.openedVia === "workshop" && window.FL_WORKSHOP && typeof FL_WORKSHOP.open === "function") FL_WORKSHOP.open();
       else if (typeof openMainMenu === "function") openMainMenu();
       return;
     }
@@ -4007,11 +3894,6 @@
     const p = activeProvider();
     const own = (p && p.models ? p.models : []).filter(isChatModel);
     const opt = (m) => '<option value="' + esc(m) + '"' + (m === chatModel() ? " selected" : "") + ">" + esc(m.replace(":free", "")) + "</option>";
-    if (p && p.stockKey) {
-      const current = chatModel();
-      const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
-      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS.map(opt).join("") + "</optgroup>";
-    }
     const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
     return placeholder + '<optgroup label="' + esc(providerLabel(p)) + '">' + ids.map(opt).join("") + "</optgroup>";
@@ -4053,9 +3935,8 @@
 
   function introHtml() {
     if (!keyReady()) {
-      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile. Use the Workshop\'s built-in key, or add your own in Settings.</div>' +
-        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="use-stock-key">Use Workshop stock key</button>' +
-        '<button type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
+      return '<div class="ig-hint" style="margin-top:14px">No key on the active profile yet. Add your own key in Settings — this standalone mod ships no key.</div>' +
+        '<div class="iact" style="padding:0 14px"><button class="pri" type="button" data-aipp-act="settings" data-tab="provider">Add my key</button></div>';
     }
     if (!modelReady()) {
       return '<div class="ig-hint" style="margin-top:14px">No model selected. Fetch the provider\'s models, or type a model id in Settings.</div>' +
@@ -4171,6 +4052,7 @@
     if (m.error) {
       return time + '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col"><div class="ig-b ierr">' +
         esc(m.errorText || "Something went wrong.") + '</div><div class="iact"><button type="button" data-aipp-act="retry">Retry</button>' +
+        '<button type="button" data-aipp-act="copy-diag" data-id="' + id + '">Copy diagnostics</button>' +
         (S.chat && S.chat.resume ? '<button type="button" class="pri" data-aipp-act="resume">Continue</button>' : "") +
         "</div></div></div>";
     }
@@ -4402,10 +4284,18 @@
       wrap.appendChild(box);
       sc.appendChild(wrap);
       const finish = (v) => {
+        document.removeEventListener("keydown", onKey, true);
         wrap.remove();
         if (S.modal && S.modal.wrap === wrap) S.modal = null;
         resolve(v);
       };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          finish(null);
+        }
+      };
+      document.addEventListener("keydown", onKey, true);
       qsa("[data-aipp-modal]", box).forEach((b) => {
         b.onclick = () => finish(buttons[+b.dataset.aippModal].value);
       });
@@ -4413,6 +4303,12 @@
         if (ev.target === wrap) finish(null);
       };
       S.modal = { wrap, finish };
+      const firstBtn = box.querySelector("[data-aipp-modal]");
+      if (firstBtn) {
+        try {
+          firstBtn.focus();
+        } catch {}
+      }
     });
   }
 
@@ -4530,53 +4426,38 @@
 
   function providerPanel() {
     const p = settingsProvider();
-    const stock = !!p.stockKey;
     const opts = Object.entries(S.cfg.providers).map(([id, x]) => {
-      const label = x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x) + (x.custom ? " · custom profile" : "");
+      const label = providerLabel(x) + (x.custom ? " · custom profile" : "");
       return '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(label) + "</option>";
     }).join("");
     const presetOpts = Object.entries(PROVIDER_PRESETS).map(([id, x]) => '<option value="' + esc(id) + '"' + (S.ui.newPreset === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("");
-    const datalist = [...new Set(p.stockKey ? STOCK_MODELS : (p.models || []))].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
+    const datalist = [...new Set(p.models || [])].filter(isChatModel).map((m) => "<option value=\"" + esc(m) + "\"></option>").join("");
     const out = [
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Provider profile</span><select class="aipp-select" data-aipp-change="provider">' + opts + "</select></label>",
       '<p class="aipp-hint">' + esc(p.note || "Bring your own key; it stays in this browser.") + " " + esc(p.type) + "</p>",
     ];
-    if (stock) {
-      const keys = p.stockKeys || {};
-      const got = [keys.literouter ? "LiteRouter" : ""].filter(Boolean);
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only. UnoRouter stock is disabled by its owner." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
-    } else {
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
-        '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
-    }
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
+      '<button type="button" class="aipp-btn danger" data-aipp-act="remove-provider">Remove</button></div>');
     out.push(
       "<details class=\"aipp-detail\"><summary>Add another provider profile</summary><div class=\"aipp-detail-body\">" +
       '<label class="aipp-field"><span>Start from</span><select class="aipp-select" data-aipp-change="newPreset">' + presetOpts + "</select></label>" +
       '<div class="aipp-act"><button type="button" class="aipp-btn primary" data-aipp-act="add-provider">Add provider</button></div>' +
-      '<p class="aipp-hint">Each profile has its own key, model and endpoint. The Workshop stock profile stays separate and read-only.</p>' +
+      '<p class="aipp-hint">Each profile has its own key, model and endpoint.</p>' +
       "</div></details>",
     );
-    if (stock) {
-      out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">The LiteRouter key and endpoint are taken from the Workshop script and cannot be edited or revealed here. UnoRouter stock models are disabled by their owner.</p>');
-    } else {
-      out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
-      out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
-        '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
-    }
+    out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
+    out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
+      '<input class="aipp-input" data-aipp-field="key" type="password" value="' + esc(p.key) + '" autocomplete="off" spellcheck="false"></label>');
     out.push('<label class="aipp-field"><span>Model</span><input class="aipp-input" data-aipp-field="model" list="aippModels" value="' + esc(p.model) + '" spellcheck="false" autocomplete="off"></label>');
     out.push('<datalist id="aippModels">' + datalist + "</datalist>");
     out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="models">Browse models</button></div>');
-    if (!stock) {
-      out.push('<p class="aipp-hint">No model list is bundled. Add the key, press <b>Fetch models</b>, then pick one.</p>');
-      out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
-      out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
-        '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
-        '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
-      out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
-    }
+    out.push('<p class="aipp-hint">No model list is bundled. Add the key, press <b>Fetch models</b>, then pick one.</p>');
+    out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="fetch-models">Fetch models</button><button type="button" class="aipp-btn" data-aipp-act="test-provider">Test connection</button></div>');
+    out.push("<details class=\"aipp-detail\"><summary>Advanced headers (JSON)</summary><div class=\"aipp-detail-body\">" +
+      '<textarea class="aipp-area" data-aipp-field="headers" spellcheck="false">' + esc(JSON.stringify(p.headers || {}, null, 2)) + "</textarea>" +
+      '<p class="aipp-hint">Extra headers for this provider or MCP-style gateway. Saved locally.</p></div></details>');
+    out.push('<p class="aipp-hint">Keys are stored in IndexedDB, not encrypted. Use a key you can revoke.</p>');
     out.push("</div>");
     return out.join("");
   }
@@ -4681,18 +4562,18 @@
     const p = settingsProvider();
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
-    const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockL = []; // stock models removed: the game disabled its maker; BYOK only
     const stockU = []; // UnoRouter stock is disabled by its owner (key rejected); LiteRouter stock remains.
     const stockCount = stockL.length + stockU.length;
-    const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
+    const own = (p.models || []).filter((m) => match(m) && isChatModel(m));
     const row = (m, badge) =>
       '<div class="aipp-listrow" data-aipp-act="model-pick" data-model="' + esc(m) + '"><div class="t"><b>' + esc(m) + "</b><small>" + esc(badge) + "</small></div></div>";
-    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(x.stockKey ? "Workshop stock models (built-in key)" : providerLabel(x)) + "</option>").join("");
+    const profiles = Object.entries(S.cfg.providers).map(([id, x]) => '<option value="' + esc(id) + '"' + (id === S.cfg.providerId ? " selected" : "") + ">" + esc(providerLabel(x)) + "</option>").join("");
     const list = gameList();
     if (!list) return;
     list.innerHTML = [
       '<div class="aipp-card"><b>Provider</b><select class="aipp-select" data-aipp-change="provider">' + profiles + "</select>" +
-      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + (p.stockKey ? ". Models and keys come from the Workshop; they are read-only here." : ". Only this provider's own models are listed.") + "</p></div>",
+      '<p class="aipp-hint">' + esc(providerLabel(p)) + " · " + esc(p.type) + ". Only this provider's own models are listed. No models are bundled — fetch or type one.</p></div>",
       '<div class="aipp-card">',
       '<label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="modelFilter" value="' + esc(S.ui.modelFilter || "") + '" placeholder="model name"></label>',
       '<label class="aipp-field"><span>Custom model id</span><input class="aipp-input" data-aipp-field="customModel" value="' + esc(activeModel()) + '" spellcheck="false"></label>',
@@ -4749,6 +4630,7 @@
             '<div class="aipp-listrow">',
             '<div class="t" data-aipp-act="open-chat" data-id="' + esc(c.id) + '"><b>' + esc(c.title || "New mod") + "</b><small>" +
             esc((c.messages || []).length + " messages · " + (c.model || "no model") + " · " + fmtWhen(c.updatedAt)) + "</small></div>",
+            '<button type="button" class="aipp-btn" data-aipp-act="rename-chat" data-id="' + esc(c.id) + '">Rename</button>' +
             '<button type="button" class="aipp-btn danger" data-aipp-act="del-chat" data-id="' + esc(c.id) + '">×</button>',
             "</div>",
           ].join("")).join("")
@@ -4954,6 +4836,17 @@
         S.ui.chatStick = true;
         renderChat();
       }),
+      "rename-chat": safe(async () => {
+        const c = await getChat(id);
+        if (!c) return;
+        const name = typeof prompt === "function" ? prompt("Chat title:", c.title || "New mod") : "";
+        if (!name || !String(name).trim()) return;
+        c.title = String(name).trim().slice(0, 80);
+        c.titleAuto = false;
+        await saveChat(c);
+        await listChats();
+        renderChats();
+      }),
       "del-chat": safe(async () => {
         const ok = await confirmModal("Delete chat", "<p>Delete this conversation? This cannot be undone.</p>");
         if (!ok) return;
@@ -4977,28 +4870,6 @@
         S.ui.showKey = !S.ui.showKey;
         renderSettings();
       },
-      "use-stock-key": safe(async () => {
-        const p = await ensureStockProfile();
-        const keys = (p && p.stockKeys) || {};
-        if (!p || !(keys.literouter || keys.unorouter)) return toast("Stock key", "Could not read the keys from the Workshop script. Open the Workshop in the game first.", true);
-        S.cfg.providerId = p.id;
-        if (S.chat) {
-          S.chat.providerId = p.id;
-          if (!isStockModel(chatModel())) S.chat.model = p.model;
-        }
-        S.ui.status = "";
-        await saveConfig();
-        if (S.chat) await saveChat(S.chat);
-        renderChat();
-        toast("Workshop stock", "Using the Workshop's built-in keys and stock models.");
-      }),
-      "refresh-stock-key": safe(async () => {
-        const p = await ensureStockProfile();
-        const keys = (p && p.stockKeys) || {};
-        const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
-        toast("Stock key", got.length ? "Loaded from the Workshop script: " + got.join(" + ") + "." : "Not found in the loaded Workshop script.");
-        renderSettings();
-      }),
       "add-provider": safe(async () => {
         const preset = S.ui.newPreset || "openrouter";
         const name = typeof prompt === "function" ? prompt("Name for the new provider:", PROVIDER_PRESETS[preset].name) : "";
@@ -5159,6 +5030,20 @@
         if (inp) inp.focus();
       },
       retry: safe(() => regenerateLast()),
+      "copy-diag": safe(async () => {
+        const cp = S.chat && S.chat.resume;
+        const text = [
+          "AI Mod Maker+ diagnostics",
+          "version: " + VERSION,
+          "when: " + nowIso(),
+          "error: " + ((msg && msg.errorText) || "unknown"),
+          "model: " + ((msg && msg.model) || activeModel()),
+          "provider: " + ((msg && providerById(msg.providerId)) ? providerLabel(providerById(msg.providerId)) : providerLabel(activeProvider())),
+          "resume stage: " + (cp ? cp.stage : "none"),
+          "chat: " + (S.chat ? S.chat.id : "none"),
+        ].join("\n");
+        toast("Diagnostics", (await copyText(text)) ? "Copied (no keys included)." : "Could not copy.");
+      }),
       regenerate: safe(async () => {
         if (S.run) return toast("Still working", "Wait for the current reply to finish.");
         const last = S.chat ? [...(S.chat.messages || [])].reverse().find((m) => m.role === "assistant") : null;
@@ -5370,28 +5255,65 @@
     }
   }
 
+  function onWorkshopRowClick(e) {
+    if (!S.enabled) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const row = t.closest('[data-w="ai"]');
+    if (!row) return;
+    const list = gameList();
+    if (!list || !list.contains(row)) return;
+    if (S.view === "chat" && Date.now() - S.openedAt < 500) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    openPlus("workshop");
+  }
+
   function installRowHook() {
     if (S.hooked) return;
     S.hooked = true;
-    // Workshop's own row has a plain onclick. A capture listener on document
-    // runs first and stops it, so the workshop file never needs to be edited.
-    document.addEventListener(
-      "click",
-      (e) => {
-        const t = e.target;
-        if (!t || !t.closest) return;
-        const row = t.closest('[data-w="ai"]');
-        if (!row) return;
-        const list = gameList();
-        if (!list || !list.contains(row)) return;
-        if (S.view === "chat" && Date.now() - S.openedAt < 500) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        openPlus();
-      },
-      true,
-    );
+    // Legacy path: if the game ever re-adds its Make a mod row, capture it before
+    // its plain onclick so the workshop file never needs to be edited.
+    document.addEventListener("click", onWorkshopRowClick, true);
+  }
+
+  /* Standalone entry point: our own Main Menu row in the Custom Mods section.
+   * MOD_SWITCH.menuRow is idempotent by id and sorted by order, so re-adding on
+   * every menu open is safe when the row was rebuilt. */
+  function installMenuHook() {
+    if (S.menuHooked) return;
+    if (typeof openMainMenu !== "function" || !window.MOD_SWITCH || typeof MOD_SWITCH.menuRow !== "function") return;
+    S.menuHooked = true;
+    const orig = openMainMenu;
+    openMainMenu = function () {
+      const r = orig.apply(this, arguments);
+      try {
+        if (S.enabled) MOD_SWITCH.menuRow("aippRow", 5, "AI Mod Maker+", "Chat with an AI and build a mod", () => openPlus("menu"));
+      } catch (e) {
+        console.warn("[aipp] menu row", e);
+      }
+      return r;
+    };
+    try {
+      const title = gameTitle();
+      if (title && String(title.textContent || "").trim() === "MAIN MENU") {
+        MOD_SWITCH.menuRow("aippRow", 5, "AI Mod Maker+", "Chat with an AI and build a mod", () => openPlus("menu"));
+      }
+    } catch {}
+  }
+
+  function removeHooks() {
+    document.removeEventListener("click", onWorkshopRowClick, true);
+    S.hooked = false;
+    if (S.navObserver) {
+      try {
+        S.navObserver.disconnect();
+      } catch {}
+      S.navObserver = null;
+    }
+    const row = document.getElementById("aippRow");
+    if (row) row.remove();
   }
 
   function installNavObserver() {
@@ -5410,7 +5332,9 @@
    * Boot — wait for the game UI, hook the existing Workshop row, nothing more.
    * ========================================================================*/
 
-  async function openPlus() {
+  async function openPlus(source) {
+    S.openedVia = source === "workshop" ? "workshop" : "menu";
+    S.enabled = true;
     if (!S.ready) await loadBoot();
     aippCss();
     wireDelegates();
@@ -5425,15 +5349,48 @@
     });
   }
 
+  function startHooks() {
+    S.enabled = true;
+    aippCss();
+    wireDelegates();
+    installRowHook();
+    installMenuHook();
+    installNavObserver();
+  }
+
+  function stopHooks() {
+    S.enabled = false;
+    if (S.run) stopRun();
+    removeHooks();
+    teardown();
+  }
+
   function boot() {
     const list = gameList();
     if (!list || !gameTitle() || !gameScreen()) return setTimeout(boot, 80);
     try {
       aippCss();
       wireDelegates();
-      installRowHook();
-      installNavObserver();
-      console.log("[aipp] AI Mod Maker+ " + VERSION + " ready (hooked Workshop > Make a mod)");
+      // Proper Custom Mod Source lifecycle when available: on()/off() can be
+      // toggled from Settings without a reload. Fall back to direct install
+      // in the harness / older loaders.
+      let registered = false;
+      try {
+        if (window.MOD_SOURCES && typeof MOD_SOURCES.register === "function") {
+          registered = MOD_SOURCES.register({
+            on() {
+              startHooks();
+            },
+            off() {
+              stopHooks();
+            },
+          });
+        }
+      } catch (e) {
+        console.warn("[aipp] register failed", e);
+      }
+      if (!registered) startHooks();
+      console.log("[aipp] AI Mod Maker+ " + VERSION + " ready (standalone menu row; legacy Workshop hook kept)");
     } catch (e) {
       console.warn("[aipp] boot failed", e);
     }
@@ -5471,29 +5428,20 @@
     allToolDefs,
     defaultConfig,
     mergeConfig,
-    discoverStockKey,
-    discoverStockKeys,
     resolveModel,
     modelCapability,
     isRetryableError,
     sanitizeImportedChat,
     sandboxSmokeTest,
     buildHistorySafe,
-    keyFromScript,
-    unscrambleKey,
-    stockRoute,
-    ensureStockProfile,
+    validateToolArgs,
+    installMenuHook,
+    startHooks,
     PROVIDER_PRESETS,
-    STOCK_MODELS,
-    STOCK_MODELS_U,
-    STOCK_MODELS_L,
-    STOCK_DEFAULT_MODEL,
-    isLiteStockModel,
     addProviderProfile,
     removeProviderProfile,
     renameProviderProfile,
     providerLabel,
-    isStockModel,
     isChatModel,
     IMAGE_GEN_RE,
     PROMPT_PRESETS,

@@ -4,6 +4,29 @@ Date: 2026-12-13. Scope: AI Mod Maker+ **1.2.4** (`src/parts/`, `dist/ai-mod-mak
 and the game's original maker in `scripts/tools/workshop.js` (current clone). Method:
 code inspection, `npm test`, and live model-catalog checks (no chat completions were sent).
 
+**Standalone addendum (1.3.0):** the remote game now hides its Make a mod row
+(`// AI chat ("Make a mod") disabled: row hidden` in `scripts/tools/workshop.js`; the
+`openMakeMod` implementation remains but is unreachable from the UI) and its UnoRouter stock
+key returns 401. AI Mod Maker+ therefore no longer hooks a Workshop row as its primary entry
+point and no longer carries a stock profile. It now:
+
+- adds its own **AI Mod Maker+** Main Menu row via `MOD_SWITCH.menuRow` (order 5), wrapped
+  around `openMainMenu` so the row is re-inserted after menu rebuilds;
+- registers a proper `MOD_SOURCES.register({on, off})` lifecycle — toggling the source in
+  Settings removes/restores the row and UI without a reload (verified in the real game);
+- is **BYOK-only**: no bundled model ids, no decoded stock keys, no stock profile creation.
+  Legacy configs/chats referencing `stock-workshop` are migrated to a BYOK profile and the
+  profile is dropped on merge;
+- keeps only a legacy capture hook for `[data-w="ai"]` if the game ever re-adds that row.
+
+References used for this pass: MCP Streamable HTTP specification 2025-03-26 (POST + optional
+GET SSE stream, session header, resumability — GET remains optional and is not implemented;
+the 2026 draft removes GET/sessions entirely), OpenAI function-calling/structured-outputs
+docs (validate arguments, bound tool calls, retry JSON), Anthropic tool-use docs (return
+`is_error` tool results so the model can correct itself; SDK retries with `x-should-retry` /
+`retry-after`), and OWASP LLM Top 10 / AI Agent Security guidance (excessive agency: least
+privilege, human approval bound to the exact action with a preview, monitoring).
+
 Severity: **High** = can break a run, lose work, or execute unsafe code · **Medium** =
 degrades quality/reliability for common cases · **Low** = polish, accessibility, observability.
 

@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.5";
+  const VERSION = "1.3.0";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -166,86 +166,24 @@
 
   /* ------------------------------------------------------------------ config */
 
-  /* The exact model lists the stock workshop ships with. Kept separate so they
-   * are always available, even if the player renames or removes that provider.
-   * UnoRouter ids are plain; LiteRouter ids carry the game's "l:" prefix. */
-  const STOCK_MODELS_U = [
-    "deepseek-v4.1-flash:free",
-    "gemini-3.6-flash:free",
-    "gemini-3.5-flash-lite:free",
-    "gemini-3.1-flash-lite:free",
-    "glm-4.5-flash:free",
-    "gpt-6:free",
-    "gemma-4-31b:free",
-    "gemma-4-26b:free",
-    "gemma-4-26b-a4b-it-chimerax:free",
-    "gemma-4-26b-a4b-it-darksoul:free",
-    "gemma-4-26b-a4b-it-luminous:free",
-    "gemma-4-26b-a4b-it-meromero:free",
-    "gemma-4-26b-a4b-it-moonlight:free",
-    "xing4.0-29b-a4b:free",
-    "allam-2-7b:free",
-  ];
-  const STOCK_MODELS_L = [
-    "l:deepseek-flash-cheap:free",
-    "l:deepseek-flash:free",
-    "l:deepseek-v3.1:free",
-    "l:deepseek-v3.2:free",
-    "l:deepseek-v4-flash-0731-cheap:free",
-    "l:deepseek-v4-flash-0731:free",
-    "l:deepseek-v4-flash-cheap:free",
-    "l:deepseek-v4-flash:free",
-    "l:deepseek-v4.1-flash-1017:free",
-    "l:deepseek-v4.1-flash-cheap:free",
-    "l:deepseek-v4.1-flash:free",
-    "l:glm-5.1-cheap:free",
-    "l:glm-5.2-cheap:free",
-    "l:glm-5.3-flash-cheap:free",
-    "l:glm-5.3-flash:free",
-    "l:hy4-flash:free",
-    "l:kimi-k2.6-cheap:free",
-    "l:kimi-k2.7-code-cheap:free",
-    "l:llama-3.3-70b-instruct:free",
-    "l:magistral-small:free",
-    "l:minimax-m2.5:free",
-    "l:minimax-m2.7:free",
-    "l:minimax-m2:free",
-    "l:minimax-m3.1-flash:free",
-    "l:ministral-3-14b-instruct:free",
-    "l:ministral-3-8b-instruct:free",
-    "l:ministral-3b-2512:free",
-    "l:mistral-large-3:free",
-    "l:muse-spark-1.2-contributor:free",
-    "l:mythomax-l2-13b:free",
-    "l:openai-gpt-oss-20b:free",
-    "l:openai-gpt-oss-safeguard-20b:free",
-    "l:qwen3-32b:free",
-    "l:qwen3-coder-30b-a3b-instruct:free",
-    "l:qwen3-coder-next:free",
-    "l:qwen3-next-80b-a3b-instruct:free",
-  ];
-    const STOCK_MODELS = STOCK_MODELS_L.slice();
-  /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
-  const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
-  const isLiteStockModel = (m) => String(m || "").startsWith("l:");
+  /* No model ids are bundled. The game removed its maker and disabled its stock keys,
+   * so this standalone mod is BYOK-only: models come from Fetch models or the player. */
 
   const PROVIDER_PRESETS = {
     unorouter: {
-      stock: true,
       name: "UnoRouter",
       type: "openai",
       base: "https://api.unorouter.com/v1",
       model: "",
-      note: "The provider the stock Mod maker uses. Your key is yours; the built-in Workshop profile is separate.",
+      note: "Use your own UnoRouter key. (The game's built-in UnoRouter key was disabled by its owner.)",
       models: [],
     },
     literouter: {
-      stock: true,
       name: "LiteRouter",
       type: "openai",
       base: "https://api.literouter.com/v1",
       model: "",
-      note: "The second router the stock Mod maker uses (its ids start with l:). Your key is yours; the built-in Workshop profile is separate.",
+      note: "Use your own LiteRouter key.",
       models: [],
     },
     openrouter: {
@@ -337,7 +275,6 @@
         id,
         name: p.name,
         label: p.name,
-        stock: !!p.stock,
         custom: false,
         type: p.type,
         base: p.base,
@@ -349,27 +286,11 @@
         note: p.note,
       };
     }
-    providers["stock-workshop"] = {
-      id: "stock-workshop",
-      name: "Workshop stock models",
-      label: "Workshop stock",
-      stock: true,
-      stockKey: true,
-      custom: false,
-      type: "openai",
-      base: PROVIDER_PRESETS.literouter.base,
-      key: "",
-      model: STOCK_DEFAULT_MODEL,
-      models: STOCK_MODELS.slice(),
-      stockKeys: { unorouter: "", literouter: "" },
-      headers: {},
-      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default. UnoRouter stock is disabled by its owner, so only LiteRouter stock models are offered.",
-    };
     return {
       schema: 1,
-      providerId: "stock-workshop",
+      providerId: "unorouter",
       providers,
-      model: STOCK_DEFAULT_MODEL,
+      model: "",
       systemPromptPreset: "balanced",
       systemPrompt: "",
       customPrompts: [],
@@ -401,8 +322,8 @@
     out.providers = { ...base.providers };
     if (isObj(saved.providers)) {
       for (const [id, p] of Object.entries(saved.providers)) {
-        if (!isObj(p)) continue;
-        out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, stock: false, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
+        if (!isObj(p) || id === "stock-workshop") continue;
+        out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
         if (!isObj(out.providers[id].headers)) out.providers[id].headers = {};
         if (!Array.isArray(out.providers[id].models)) out.providers[id].models = [];
         if (!isObj(out.providers[id].modelMeta)) out.providers[id].modelMeta = {};
@@ -436,15 +357,13 @@
   }
 
   const providerLabel = (p) => (p && (p.label || p.name)) || "Provider";
-  const isStockModel = (m) => STOCK_MODELS.includes(String(m || ""));
-
   /* Chat-only. Vision / image-to-text models stay available; pure image
    * generators are filtered out of every model list. */
   const IMAGE_GEN_RE = /(dall[-_]?e|gpt[-_]?image|image[-_]?gen|image[-_]?to[-_]?image|txt2img|text[-_]?to[-_]?image|imagen|flux|stable[-_]?diffusion|(^|[-_\/])sd[-_]?\d|midjourney|dreamshaper|playground[-_]?image|grok[-_]?image|image generation)/i;
   const isChatModel = (m) => !IMAGE_GEN_RE.test(String(m || ""));
 
   /* Several profiles can share one preset: two OpenRouter keys, a work key
-   * and a personal key, or a local Ollama endpoint next to the stock one. */
+   * and a personal key, or a local Ollama endpoint next to a cloud one. */
   function addProviderProfile(presetId, name) {
     const base = PROVIDER_PRESETS[presetId] || PROVIDER_PRESETS.custom;
     const id = uid("prov");
@@ -454,7 +373,6 @@
       id,
       name: label,
       label,
-      stock: !!base.stock,
       custom: true,
       type: base.type,
       base: base.base,
@@ -475,7 +393,7 @@
 
   function removeProviderProfile(id) {
     const ids = Object.keys(S.cfg.providers);
-    if (!S.cfg.providers[id] || S.cfg.providers[id].stockKey) return false;
+    if (!S.cfg.providers[id]) return false;
     if (ids.length <= 1) return false;
     delete S.cfg.providers[id];
     if (S.cfg.providerId === id) S.cfg.providerId = ids.find((x) => x !== id) || Object.keys(S.cfg.providers)[0];
@@ -488,7 +406,7 @@
 
   function renameProviderProfile(id, name) {
     const p = S.cfg.providers[id];
-    if (!p || p.stockKey || !String(name || "").trim()) return false;
+    if (!p || !String(name || "").trim()) return false;
     p.label = String(name).trim().slice(0, 40);
     p.name = p.label;
     return true;
@@ -535,6 +453,9 @@
     modal: null,
     composerObserver: null,
     hooked: false,
+    menuHooked: false,
+    enabled: true,
+    openedVia: "menu",
     openedAt: 0,
   };
 

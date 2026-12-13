@@ -2,7 +2,9 @@
    * Boot — wait for the game UI, hook the existing Workshop row, nothing more.
    * ========================================================================*/
 
-  async function openPlus() {
+  async function openPlus(source) {
+    S.openedVia = source === "workshop" ? "workshop" : "menu";
+    S.enabled = true;
     if (!S.ready) await loadBoot();
     aippCss();
     wireDelegates();
@@ -17,15 +19,48 @@
     });
   }
 
+  function startHooks() {
+    S.enabled = true;
+    aippCss();
+    wireDelegates();
+    installRowHook();
+    installMenuHook();
+    installNavObserver();
+  }
+
+  function stopHooks() {
+    S.enabled = false;
+    if (S.run) stopRun();
+    removeHooks();
+    teardown();
+  }
+
   function boot() {
     const list = gameList();
     if (!list || !gameTitle() || !gameScreen()) return setTimeout(boot, 80);
     try {
       aippCss();
       wireDelegates();
-      installRowHook();
-      installNavObserver();
-      console.log("[aipp] AI Mod Maker+ " + VERSION + " ready (hooked Workshop > Make a mod)");
+      // Proper Custom Mod Source lifecycle when available: on()/off() can be
+      // toggled from Settings without a reload. Fall back to direct install
+      // in the harness / older loaders.
+      let registered = false;
+      try {
+        if (window.MOD_SOURCES && typeof MOD_SOURCES.register === "function") {
+          registered = MOD_SOURCES.register({
+            on() {
+              startHooks();
+            },
+            off() {
+              stopHooks();
+            },
+          });
+        }
+      } catch (e) {
+        console.warn("[aipp] register failed", e);
+      }
+      if (!registered) startHooks();
+      console.log("[aipp] AI Mod Maker+ " + VERSION + " ready (standalone menu row; legacy Workshop hook kept)");
     } catch (e) {
       console.warn("[aipp] boot failed", e);
     }
@@ -63,29 +98,20 @@
     allToolDefs,
     defaultConfig,
     mergeConfig,
-    discoverStockKey,
-    discoverStockKeys,
     resolveModel,
     modelCapability,
     isRetryableError,
     sanitizeImportedChat,
     sandboxSmokeTest,
     buildHistorySafe,
-    keyFromScript,
-    unscrambleKey,
-    stockRoute,
-    ensureStockProfile,
+    validateToolArgs,
+    installMenuHook,
+    startHooks,
     PROVIDER_PRESETS,
-    STOCK_MODELS,
-    STOCK_MODELS_U,
-    STOCK_MODELS_L,
-    STOCK_DEFAULT_MODEL,
-    isLiteStockModel,
     addProviderProfile,
     removeProviderProfile,
     renameProviderProfile,
     providerLabel,
-    isStockModel,
     isChatModel,
     IMAGE_GEN_RE,
     PROMPT_PRESETS,

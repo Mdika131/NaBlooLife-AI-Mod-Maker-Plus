@@ -6,13 +6,13 @@ does not contain game code. Read this before changing anything.
 ## What this project is
 
 - A single installable file, `dist/ai-mod-maker-plus.js`, loaded as a Custom Mod Source.
-- It hooks the existing **Workshop → Make a mod** row and replaces that screen. It must not
-  add a new menu row or edit `workshop.js`, `game.html`, or any game file.
+- The game's own maker is disabled upstream, so this is a **standalone** mod: it adds its own
+  **AI Mod Maker+** Main Menu row and must not edit `workshop.js`, `game.html`, or any game file.
+  Keep the legacy Workshop-row capture hook only as a fallback.
 - The UI deliberately reuses the stock maker's Instagram-style layout, its seven themes,
-  its wallpapers, its composer, and its stock model ids.
-- Providers: Workshop stock (read-only, keys read from the loaded game script), LiteRouter,
-  UnoRouter, OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama,
-  LM Studio, custom.
+  its wallpapers, and its composer.
+- Providers (BYOK only, no bundled keys or model ids): LiteRouter, UnoRouter, OpenRouter,
+  OpenAI, Anthropic, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom.
 - Reasoning modes: Fast, Plan, Deep (plan → write → review → repair).
 - Resume: `chat.resume` checkpoints the plan, tool rounds, code and review; **Continue** resumes from the last completed stage after a stop, error or reload.
 - MCP: Streamable HTTP, client-side, with approval prompts.
@@ -58,29 +58,29 @@ No dependencies. Node 20+ for `import.meta.dirname`.
 ### Do not ship secrets
 
 - Never commit API keys, MCP tokens, `.dev.vars`, request logs, or IndexedDB dumps.
-- The Workshop stock keys are read at runtime from the loaded game script and decoded in
-  memory. They must never be written into source, `dist`, docs, exports, or storage.
+- This mod is BYOK-only. Never read, decode, or store the game's shipped keys; there is no
+  stock profile and no built-in fallback key.
 - User keys stay in IndexedDB. Exports strip keys and tokens by default.
 
 ### Do not hardcode models
 
-- `STOCK_MODELS_U` (15 UnoRouter ids), `STOCK_MODELS_L` (36 LiteRouter ids, prefixed `l:`)
-  and their `STOCK_MODELS` concatenation are the only allowed model lists. They mirror the
-  ids shipped by the game's Workshop; `STOCK_DEFAULT_MODEL` mirrors its default.
-- Every BYOK provider preset must start with `model: ""` and `models: []`. Models come from
-  `fetchModels()` or from the player typing an id.
+- **No model ids are bundled at all.** The game's maker is disabled upstream, so there is no
+  stock list to mirror. Every provider preset starts with `model: ""` and `models: []`.
+  Models come from `fetchModels()` or from the player typing an id.
 - Do not add provider-specific default model ids or model-name checks. Capability settings
   must be opt-in (for example native reasoning), not keyed to a model name.
 
 ### Keep the stock experience
 
-- Do not add a new Main Menu row. The existing `[data-w="ai"]` row must open this maker via
-  the capture-phase hook.
-- Reuse the stock classes (`ig-*`), themes, wallpapers, emoji/sticker bar, and model list.
-  New controls should use the same CSS variables and visual language.
-- The Workshop stock profile is separate from LiteRouter/UnoRouter and is read-only: no key
-  field, no editable endpoint, no rename/remove. It routes `l:` ids to LiteRouter and the
-  rest to UnoRouter, like the game.
+- This is a standalone mod now: its entry point is its own **AI Mod Maker+** Main Menu row
+  (`MOD_SWITCH.menuRow("aippRow", 5, ...)`), re-inserted on every `openMainMenu`. Keep the
+  legacy `[data-w="ai"]` capture hook only as a fallback if the Workshop row returns.
+- Register the proper lifecycle with `MOD_SOURCES.register({on, off})`: `off` must remove
+  hooks/row/UI (see `stopHooks`/`removeHooks`), `on` must restore them without a reload.
+- Reuse the stock classes (`ig-*`), themes, wallpapers, emoji/sticker bar, and model picker
+  behaviour. New controls should use the same CSS variables and visual language.
+- **BYOK only.** Never read, decode, or store the game's shipped keys, and never recreate a
+  stock profile. Models come from `fetchModels()` or the player typing an id.
 - Image generators are filtered everywhere; vision models stay.
 
 ### Safety

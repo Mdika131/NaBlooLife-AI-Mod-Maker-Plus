@@ -7,6 +7,47 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-13
+
+The game disabled its own maker (row hidden upstream; UnoRouter stock key rejected), so
+AI Mod Maker+ becomes a fully standalone mod.
+
+### Added
+
+- **Own Main Menu entry.** An **AI Mod Maker+** row in the Custom Mods section
+  (`MOD_SWITCH.menuRow`, order 5), re-inserted on every menu open. Works with no Workshop
+  maker present. The legacy Workshop-row capture hook remains as a fallback.
+- **Proper on/off lifecycle.** Registers with `MOD_SOURCES.register({on, off})`: toggling the
+  source in Settings removes/restores the row and UI without a reload (verified in-game).
+- **Diagnostics copy** on error bubbles (version, stage, provider/model — never secrets).
+- **Message operations:** edit/delete your own messages (branching), regenerate replies,
+  rename chats; chat search now matches message content.
+- **Tool-argument validation** against each tool's JSON schema before approval/execution,
+  with instructive errors the model can correct (per Anthropic/OpenAI tool-use guidance).
+- **Structured-stage retry:** planner/reviewer JSON is retried once with an explicit
+  “return only JSON” correction when the first reply does not parse.
+- **History compaction:** messages dropped by the token budget are summarised as a compact
+  list of earlier requests instead of vanishing silently.
+- Modal Escape-to-close and initial focus; open cards and list focus survive streaming.
+
+### Changed (breaking for stock users)
+
+- **BYOK-only. The Workshop stock profile is removed**, along with every bundled stock model
+  id and the runtime key decoding. Saved `stock-workshop` profiles are dropped on merge and
+  their chats are remapped to the active BYOK profile. Add your own key and fetch models.
+- Back navigation returns to the Main Menu (or the Workshop only when opened from its row).
+
+### Fixed
+
+- MCP SSE reads stop once the matching response arrives; `structuredContent` is surfaced;
+  tool listing follows up to 50 pages.
+- Tool approvals are bound to the exact tool and stored separately from the offered-tool
+  list; sensitive local reads prompt; Live Code writes/runs are validated with content-aware
+  approval.
+- Installs are smoke-tested in a sandboxed iframe (network disabled) before injecting.
+- Imports are sanitised/capped; chat export warns about included content; the
+  Remember-keys toggle is exposed.
+
 ## [1.2.5] — 2026-12-13
 
 ### Fixed
@@ -258,7 +299,8 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.5...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.5...v1.3.0
 [1.2.5]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.2...v1.2.3

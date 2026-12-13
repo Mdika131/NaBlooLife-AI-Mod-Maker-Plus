@@ -36,13 +36,6 @@
    * stock-maker marker and is never sent to the API. */
   function stockRoute(p, model) {
     const m = String(model || "");
-    const keys = (p && p.stockKeys) || {};
-    if (p && p.stockKey && isLiteStockModel(m)) {
-      return { base: PROVIDER_PRESETS.literouter.base, key: keys.literouter || "", model: m.slice(2) };
-    }
-    if (p && p.stockKey) {
-      return { base: PROVIDER_PRESETS.unorouter.base, key: keys.unorouter || p.key || "", model: m };
-    }
     return { base: baseUrl(p), key: p && p.key, model: m };
   }
 
@@ -684,7 +677,6 @@
   /* ------------------------------------------------------------ model list */
 
   async function fetchModels(p) {
-    if (p && p.stockKey) throw new Error("The Workshop stock list is managed by the game. Pick one of its models instead.");
     const ab = makeAbort(null);
     const h = authHeaders(p);
     try {
