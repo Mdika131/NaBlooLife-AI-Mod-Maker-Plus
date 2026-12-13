@@ -7,10 +7,47 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.2.5] — 2026-12-13
+
+### Fixed
+
+- **Per-chat model is honoured.** The model selected for a chat is now passed through every
+  provider adapter and stage; replies are labelled with the model actually used.
+- **Transient provider failures retry automatically** (429/5xx/network/timeout) with backoff
+  and `Retry-After`, up to two retries before any output. Thinking/tool parameter failures
+  fall back once without those parameters instead of failing the turn.
+- **Context is token-budgeted.** History is kept within a configurable estimated-token budget
+  (Settings → Mode), older code keeps the newest complete file intact, attachments are only
+  resent for the latest turn, and tool results have a total budget.
+- **Provider parameters are capability-aware.** `tool_choice` is no longer forced, OpenAI
+  reasoning parameters only apply to the official endpoint, native-reasoning effort keys off
+  the endpoint URL, and `fetchModels` stores vision/tool/text metadata. Image attachments to
+  a known text-only model are blocked with an explanation. Google usage is parsed.
+- **MCP reads finish promptly.** SSE responses stop once the matching reply arrives,
+  `structuredContent` is surfaced, and tool listing follows up to 50 pages without repeating
+  cursors.
+- **Tool approvals are argument-aware.** "Always allow" is stored separately from the offered
+  tool list (`approvedTools`); sensitive local reads prompt; Live Code writes are validated
+  first and approved with a content preview, and runs are validated after reading the file.
+- **Install smoke-tests first.** Generated code runs in a sandboxed iframe with stubbed game
+  globals and disabled network; a failure asks before installing anyway.
+- **Import/export hardening.** Imports are size-capped and sanitised (roles, attachments,
+  tool logs; resume checkpoints dropped). Chat export warns that content is included.
+  The **Remember keys** toggle is now actually shown in Settings → Data.
+- **Stock profile:** UnoRouter stock models are no longer offered — their owner disabled the
+  shipped key (401). LiteRouter stock remains the working default. BYOK UnoRouter is unchanged.
+- **UI:** streaming re-renders preserve open cards and button focus; attachment removal is a
+  real button (historical attachments no longer show a fake delete control); sticker buttons
+  and the model select are labelled; the status line is a live region; user messages can be
+  edited/deleted (branching), assistants can be regenerated, and chat search matches message
+  content, not just titles. Settings → Mode shows estimated context tokens.
+- **Harness syntax error fixed** (extra `}` in the truncated-chunk mock) that left the
+  browser test hanging on “Starting…”.
+
 ### Documentation
 
 - Added `docs/AUDIT.md`: a comparison of AI Mod Maker+ and the original Make a mod against
-  real chatbot/agent behaviour, with remaining issues prioritised.
+  real chatbot/agent behaviour.
 - Clarified that this project is licensed under **GPL-3.0-only** in the README, NOTICE and
   source header (the full license text and `package.json` already declared it), and corrected
   the NOTICE stock-key wording.
@@ -221,7 +258,13 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.5...HEAD
+[1.2.5]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.4...v1.2.5
+[1.2.4]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.3...v1.2.4
+[1.2.3]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.2...v1.2.3
+[1.2.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.1...v1.2.2
+[1.2.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.0.2...v1.1.0

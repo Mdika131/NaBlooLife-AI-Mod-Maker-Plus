@@ -138,7 +138,7 @@ for (const [id, p] of Object.entries(I.PROVIDER_PRESETS)) {
 }
 assert.equal(I.STOCK_MODELS_U.length, 15, "UnoRouter stock list stays explicit");
 assert.equal(I.STOCK_MODELS_L.length, 36, "LiteRouter stock list stays explicit");
-assert.equal(I.STOCK_MODELS.length, 51, "stock list stays explicit");
+assert.equal(I.STOCK_MODELS.length, 36, "only LiteRouter stock models are offered (UnoRouter stock disabled by owner)");
 assert.equal(I.STOCK_DEFAULT_MODEL, "l:deepseek-v4.1-flash:free", "stock defaults to LiteRouter");
 const stockCfg = I.defaultConfig();
 assert.equal(stockCfg.providerId, "stock-workshop", "stock profile is the default provider");
@@ -179,6 +179,44 @@ const uno = I.stockRoute(stock, "deepseek-v4.1-flash:free");
 assert.equal(uno.base, "https://api.unorouter.com/v1");
 assert.equal(uno.key, "sk-u");
 assert.equal(uno.model, "deepseek-v4.1-flash:free");
+
+assert.equal(I.resolveModel({ model: "profile-model" }, { model: "chat-model" }), "chat-model", "per-chat model wins");
+assert.equal(I.resolveModel({ model: "profile-model" }, {}), "profile-model");
+assert.equal(I.modelCapability({ modelMeta: { m1: { vision: false, tools: true } } }, "m1").vision, false);
+assert.equal(I.modelCapability({ modelMeta: {} }, "unknown").vision, undefined);
+const rl = new Error("rate limited");
+rl.status = 429;
+assert.equal(I.isRetryableError(rl), true);
+const badReq = new Error("bad request");
+badReq.status = 400;
+assert.equal(I.isRetryableError(badReq), false);
+
+const dirty = {
+  id: "chat1",
+  title: "x".repeat(500),
+  resume: { system: "secret prompt" },
+  messages: [
+    { id: "m1", role: "system", content: "evil" },
+    { id: "m2", role: "user", content: "y".repeat(200000), atts: [{ k: "img", data: "data:text/html;base64,PHNjcmlwdD4=" }, { k: "file", name: "a.txt", text: "z".repeat(200000) }] },
+    { id: "m3", role: "assistant", content: "ok", code: "(() => {})();", toolLog: [{ name: "t", args: { a: 1 }, result: "r".repeat(50000) }] },
+  ],
+};
+const clean = I.sanitizeImportedChat(dirty);
+assert.equal(clean.resume, null);
+assert.equal(clean.messages.length, 2, "system roles are dropped");
+assert.equal(clean.messages[0].atts.length, 1, "non-image data URLs are dropped");
+assert.ok(clean.messages[0].content.length <= 100000);
+assert.ok(clean.messages[1].toolLog[0].result.length <= 20000);
+
+api.state.cfg = I.defaultConfig();
+api.state.cfg.contextTokens = 4000;
+const histChat = { messages: [] };
+for (let i = 0; i < 6; i++) {
+  histChat.messages.push({ id: "u" + i, role: "user", content: "request " + i + " " + "x".repeat(4000), atts: [] });
+  histChat.messages.push({ id: "a" + i, role: "assistant", content: "done", code: "/*" + "y".repeat(8000) + "*/" });
+}
+const hist = I.buildHistory(histChat);
+assert.equal(hist[0].role, "user", "history never starts with assistant");
 
 const safe = I.validateMod('(() => { "use strict"; if (typeof say === "function") say("hi"); })();');
 assert.equal(safe.ok, true, JSON.stringify(safe.issues));

@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.2.4
+# Release notes — AI Mod Maker+ v1.2.5
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,17 +6,40 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.2.4
+### AI Mod Maker+ v1.2.5
 
-Follow-up audit: fixes further output and data-handling bugs.
+Audit follow-up: the remaining chatbot/agent issues are fixed.
 
-- "Improve/fix the mod above" no longer wastes a call on a false relevance rewrite.
-- The review and repair stages can no longer replace a working file with a snippet or an
-  unrelated mod. Replacements must be a complete file for the current request.
-- Broken files are now caught by a local syntax check when the game's check API is absent.
-- Exports marked "no keys" no longer leak secrets hidden in custom headers.
-- The localStorage fallback honours your chat limit; old images are not resent every turn.
-- Pending chat saves and stacked dialogs no longer drop state.
+- **Model selection is honoured per chat.** The chosen model is passed through every provider
+  adapter and stage, and replies are labelled with the model actually used.
+- **Transient failures retry automatically** with backoff and `Retry-After` (429/5xx/network),
+  before any output is streamed. Unsupported thinking/tool parameters fall back once instead
+  of failing the turn.
+- **Context is token-budgeted** (Settings → Mode shows the estimate). The newest complete
+  file is kept intact, older code is trimmed, images are only resent for the latest turn, and
+  tool results have a total budget.
+- **Capability-aware providers.** Model metadata (vision/tools/text) is stored from
+  `/models`; image attachments to a known text-only model are blocked clearly. No forced
+  `tool_choice`, OpenAI reasoning parameters only on the official endpoint, Google usage parsed.
+- **MCP:** SSE reads stop at the matching response, `structuredContent` is surfaced, tool
+  listing follows up to 50 pages.
+- **Safer tools.** “Always allow” is separate from the offered-tool list. Sensitive reads
+  prompt. Live Code writes are validated and approved with a content preview; runs are
+  validated after reading the file.
+- **Install smoke test.** Code runs first in a sandboxed iframe with stubbed game globals and
+  network disabled; failures ask before installing anyway.
+- **Import/export hardening.** Imports are size-capped and sanitised; chat export warns what
+  it contains; the Remember-keys toggle is now in Settings → Data.
+- **Stock:** UnoRouter stock models are no longer offered — their owner disabled the shipped
+  key. LiteRouter stock remains the working default. BYOK UnoRouter is unchanged.
+- **UI:** open cards and focus survive streaming; real labelled buttons; edit/delete/regenerate
+  messages; chat search covers message content.
+- Fixed a syntax error in the browser test harness.
+
+**Install:** Settings → Custom Mod Sources → pick the release `ai-mod-maker-plus.js`, enable it,
+open Workshop → Make a mod. Re-pick the file after updating.
+
+**License:** GPL-3.0-only for this add-on. Unofficial; NaBlooLife belongs to its authors.
 
 **Also in v1.2.3**
 

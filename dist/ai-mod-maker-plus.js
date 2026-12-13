@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.4";
+  const VERSION = "1.2.5";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -224,7 +224,7 @@
     "l:qwen3-coder-next:free",
     "l:qwen3-next-80b-a3b-instruct:free",
   ];
-  const STOCK_MODELS = [...STOCK_MODELS_U, ...STOCK_MODELS_L];
+    const STOCK_MODELS = STOCK_MODELS_L.slice();
   /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
   const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
   const isLiteStockModel = (m) => String(m || "").startsWith("l:");
@@ -344,6 +344,7 @@
         key: "",
         model: p.model,
         models: p.models.slice(),
+        modelMeta: {},
         headers: {},
         note: p.note,
       };
@@ -362,7 +363,7 @@
       models: STOCK_MODELS.slice(),
       stockKeys: { unorouter: "", literouter: "" },
       headers: {},
-      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default; UnoRouter models still work. Same stock list as Make a mod.",
+      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default. UnoRouter stock is disabled by its owner, so only LiteRouter stock models are offered.",
     };
     return {
       schema: 1,
@@ -379,6 +380,8 @@
       temperature: 0.4,
       maxTokens: DEFAULT_MAX_TOKENS,
       historyTurns: 10,
+      contextTokens: 32000,
+      localApprovedTools: [],
       stream: true,
       localTools: true,
       autoApproveTools: false,
@@ -402,6 +405,7 @@
         out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, stock: false, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
         if (!isObj(out.providers[id].headers)) out.providers[id].headers = {};
         if (!Array.isArray(out.providers[id].models)) out.providers[id].models = [];
+        if (!isObj(out.providers[id].modelMeta)) out.providers[id].modelMeta = {};
       }
     }
     if (!Array.isArray(out.customPrompts)) out.customPrompts = [];
@@ -416,12 +420,16 @@
       enabled: s.enabled !== false,
       autoApprove: !!s.autoApprove,
       allowedTools: Array.isArray(s.allowedTools) ? s.allowedTools.map(String) : [],
+      approvedTools: Array.isArray(s.approvedTools) ? s.approvedTools.map(String) : [],
       toolsCache: Array.isArray(s.toolsCache) ? s.toolsCache : [],
     }));
     out.mode = ["fast", "plan", "deep"].includes(out.mode) ? out.mode : "deep";
     out.temperature = clamp(num(out.temperature, 0.4), 0, 2);
     out.maxTokens = clamp(num(out.maxTokens, DEFAULT_MAX_TOKENS), 256, 32000);
     out.historyTurns = clamp(num(out.historyTurns, 10), 0, 30);
+    out.contextTokens = clamp(num(out.contextTokens, 32000), 4000, 200000);
+    if (!Array.isArray(out.localApprovedTools)) out.localApprovedTools = [];
+    out.localApprovedTools = out.localApprovedTools.map(String);
     out.maxChats = clamp(num(out.maxChats, MAX_CHATS), 5, 200);
     out.providerId = out.providers[out.providerId] ? out.providerId : "custom";
     return out;
@@ -453,6 +461,7 @@
       key: "",
       model: base.model,
       models: base.models.slice(),
+      modelMeta: {},
       headers: {},
       note: base.note,
     };
@@ -503,6 +512,7 @@
       aiPanel: null,
       aiWp: "",
       composerSig: "",
+      openDetails: {},
       chatStick: true,
       chatRendered: false,
       rendering: false,
@@ -1006,16 +1016,69 @@
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }
 
+  function sanitizeImportedChat(c) {
+    if (!isObj(c) || !c.id || !Array.isArray(c.messages)) return null;
+    const messages = [];
+    for (const m of c.messages.slice(0, 500)) {
+      if (!isObj(m) || (m.role !== "user" && m.role !== "assistant")) continue;
+      const atts = [];
+      for (const a of Array.isArray(m.atts) ? m.atts.slice(0, 8) : []) {
+        if (!isObj(a)) continue;
+        if (a.k === "img" && /^data:image\/[a-z0-9.+-]+;base64,/i.test(String(a.data || "")) && String(a.data).length <= 2500000) {
+          atts.push({ k: "img", name: String(a.name || "").slice(0, 120), data: String(a.data) });
+        } else if (a.k === "file") {
+          atts.push({ k: "file", name: String(a.name || "file").slice(0, 120), text: String(a.text || "").slice(0, 100000) });
+        } else if (a.k === "sticker") {
+          atts.push({ k: "sticker", code: String(a.code || "").slice(0, 40), text: String(a.text || "").slice(0, 40) });
+        }
+      }
+      const toolLog = (Array.isArray(m.toolLog) ? m.toolLog.slice(0, 50) : []).filter(isObj).map((t) => ({
+        name: String(t.name || "").slice(0, 120),
+        args: isObj(t.args) ? t.args : {},
+        result: String(t.result || "").slice(0, 20000),
+        isError: !!t.isError,
+        ms: num(t.ms),
+        ts: num(t.ts),
+      }));
+      messages.push({
+        id: String(m.id || uid("m")).slice(0, 80),
+        role: m.role,
+        content: String(m.content || "").slice(0, 100000),
+        code: String(m.code || "").slice(0, 200000),
+        atts,
+        toolLog,
+        error: !!m.error,
+        errorText: String(m.errorText || "").slice(0, 500),
+        ts: num(m.ts),
+      });
+    }
+    if (!messages.length) return null;
+    return {
+      id: String(c.id).slice(0, 80),
+      title: String(c.title || "Imported chat").slice(0, 120),
+      titleAuto: !!c.titleAuto,
+      createdAt: num(c.createdAt),
+      updatedAt: num(c.updatedAt),
+      providerId: String(c.providerId || "").slice(0, 80),
+      model: String(c.model || "").slice(0, 160),
+      mode: ["fast", "plan", "deep"].includes(c.mode) ? c.mode : "deep",
+      messages,
+      resume: null,
+    };
+  }
+
   async function importData(data) {
     if (!isObj(data) || data.app !== "AI Mod Maker+") throw new Error("Not an AI Mod Maker+ export.");
+    const rawSize = JSON.stringify(data).length;
+    if (rawSize > 25000000) throw new Error("Import file is too large (max 25 MB).");
     if (isObj(data.config)) {
       S.cfg = mergeConfig({ ...S.cfg, ...data.config });
       await saveConfig();
     }
     if (Array.isArray(data.chats)) {
-      for (const c of data.chats) {
-        if (!c || !c.id || !Array.isArray(c.messages)) continue;
-        await saveChat(c);
+      for (const c of data.chats.slice(0, 200)) {
+        const clean = sanitizeImportedChat(c);
+        if (clean) await saveChat(clean);
       }
     }
     await listChats();
@@ -1391,17 +1454,44 @@
     };
   }
 
+  function retryAfterMs(res, raw) {
+    try {
+      const h = res.headers && res.headers.get && res.headers.get("retry-after");
+      if (h) {
+        const n = Number(h);
+        if (Number.isFinite(n)) return clamp(n * 1000, 0, 30000);
+        const t = Date.parse(h);
+        if (Number.isFinite(t)) return clamp(t - Date.now(), 0, 30000);
+      }
+    } catch {}
+    const m = /retry[-_ ]after"?\s*[:=]?\s*"?(\d+(?:\.\d+)?)/i.exec(String(raw || ""));
+    return m ? clamp(Number(m[1]) * 1000, 0, 30000) : 0;
+  }
+
+  const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+  const isRetryableError = (e) => {
+    if (!e || (e.message && /^Stopped\./.test(e.message))) return false;
+    if (e.retryable === true) return true;
+    if (e.status && RETRYABLE_STATUS.has(e.status)) return true;
+    return /timed out|timeout|network|fetch failed|ECONNRESET|ETIMEDOUT|Failed to fetch|Load failed/i.test(String(e.message || e));
+  };
+
   function fetchError(e, p, timedOut, userStopped) {
-    if (userStopped) return new Error("Stopped.");
-    if (timedOut) return new Error("The provider took too long to answer (3 minute limit).");
-    if (e && e.name === "AbortError") return new Error("Stopped.");
-    if (e instanceof TypeError) {
-      return new Error(
+    let err;
+    if (userStopped) err = new Error("Stopped.");
+    else if (timedOut) err = new Error("The provider took too long to answer (3 minute limit).");
+    else if (e && e.name === "AbortError") err = new Error("Stopped.");
+    else if (e instanceof TypeError) {
+      err = new Error(
         "Could not reach " + p.name + ". In a browser the provider must allow requests from " + host() +
           " (CORS). Check the base URL. " + String(e.message || ""),
       );
-    }
-    return new Error(String((e && e.message) || e));
+      err.retryable = true;
+    } else err = new Error(String((e && e.message) || e));
+    if (e && e.status) err.status = e.status;
+    if (e && e.retryAfterMs) err.retryAfterMs = e.retryAfterMs;
+    if (timedOut) err.retryable = true;
+    return err;
   }
 
   async function providerError(res, p) {
@@ -1424,7 +1514,11 @@
     else if (s >= 500) msg = p.name + " had a server error (" + s + ").";
     else msg = p.name + " returned HTTP " + s + ".";
     if (detail && detail !== msg) msg += " " + detail;
-    return new Error(msg);
+    const err = new Error(msg);
+    err.status = s;
+    err.retryable = RETRYABLE_STATUS.has(s);
+    err.retryAfterMs = retryAfterMs(res, raw);
+    return err;
   }
 
   async function readSse(res, onData) {
@@ -1461,16 +1555,48 @@
           .map((l) => l.slice(5).trimStart())
           .join("\n");
         if (!data || data === "[DONE]") continue;
+        let stop = false;
         try {
-          onData(JSON.parse(data));
+          stop = onData(JSON.parse(data)) === true;
         } catch {
           // keepalive / comment / non-JSON chunk
+        }
+        if (stop) {
+          try {
+            await reader.cancel();
+          } catch {}
+          return;
         }
       }
     }
   }
 
   const reasoningModel = (model) => /(^|[^a-z])(o1|o3|o4|gpt-5|reasoner|reasoning|thinking)([^a-z]|$)/i.test(String(model || ""));
+
+  function resolveModel(p, o) {
+    return String((o && o.model) || (S.run && S.run.checkpoint && S.run.checkpoint.model) || (p && p.model) || "");
+  }
+
+  function modelCapability(p, model) {
+    const meta = (p && p.modelMeta && p.modelMeta[String(model || "")]) || {};
+    return { vision: meta.vision, tools: meta.tools, text: meta.text, contextTokens: meta.contextTokens };
+  }
+
+  function sleepAbort(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) return reject(new Error("Stopped."));
+      const t = setTimeout(resolve, ms);
+      if (signal)
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(t);
+            reject(new Error("Stopped."));
+          },
+          { once: true },
+        );
+    });
+  }
 
   function toOpenAIMessages(system, messages) {
     const out = [];
@@ -1649,14 +1775,15 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const route = stockRoute(p, p.model);
+    const route = stockRoute(p, resolveModel(p, o));
     const model = route.model;
     const body = {
       model,
       messages: toOpenAIMessages(o.system, o.messages),
       stream: streaming,
     };
-    if (reasoningModel(model)) {
+    const officialOpenAI = /api\.openai\.com/i.test(String(p.base || ""));
+    if (officialOpenAI && reasoningModel(model)) {
       body.temperature = 1;
       body.max_completion_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     } else {
@@ -1665,9 +1792,9 @@
     }
     if (o.tools && o.tools.length) {
       body.tools = toolDefsOpenAI(o.tools);
-      body.tool_choice = "auto";
+      // No tool_choice: several compatible endpoints reject it but accept tools.
     }
-    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|literouter|chutes/i.test(p.id)) {
+    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter\.ai|unorouter\.com|literouter\.com|chutes/i.test(String(p.base || "") + " " + String(p.id || ""))) {
       body.reasoning = { effort: S.cfg.reasoningEffort || "medium" };
     }
     // No response_format: several free OpenAI-compatible endpoints reject it.
@@ -1736,14 +1863,14 @@
     let maxTokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 1024, 32000);
     let temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 1);
     const body = {
-      model: String(p.model || ""),
+      model: resolveModel(p, o),
       max_tokens: maxTokens,
       system: o.system || "",
       messages: toAnthropicMessages(o.messages),
       stream: streaming,
     };
     if (o.tools && o.tools.length) body.tools = toolDefsAnthropic(o.tools);
-    if (S.cfg.nativeReasoning) {
+    if (S.cfg.nativeReasoning && !o._noThinking) {
       body.thinking = { type: "enabled", budget_tokens: clamp(Math.floor(maxTokens / 2), 1024, maxTokens - 1024) };
       maxTokens = body.max_tokens = Math.max(maxTokens, body.thinking.budget_tokens + 1024);
       temperature = body.temperature = 1;
@@ -1817,7 +1944,7 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const model = String(p.model || "").replace(/^models\//, "");
+    const model = resolveModel(p, o).replace(/^models\//, "");
     const body = {
       contents: toGoogleMessages(o.messages),
       generationConfig: {
@@ -1827,7 +1954,7 @@
     };
     if (o.system) body.systemInstruction = { parts: [{ text: String(o.system) }] };
     if (o.tools && o.tools.length) body.tools = [{ functionDeclarations: toolDefsGoogle(o.tools) }];
-    if (S.cfg.nativeReasoning) {
+    if (S.cfg.nativeReasoning && !o._noThinking) {
       body.generationConfig.thinkingConfig = { includeThoughts: true, thinkingBudget: Math.min(8192, Math.floor(body.generationConfig.maxOutputTokens / 2)) };
     }
     // The JSON-only instruction lives in the prompt; some Gemini models reject
@@ -1840,7 +1967,8 @@
       if (!res.ok) throw await providerError(res, p);
       let text = "",
         reasoning = "",
-        finish = "";
+        finish = "",
+        usage = null;
       const calls = new Map();
       const readParts = (parts) => {
         for (const part of parts || []) {
@@ -1865,13 +1993,19 @@
       await readSse(res, (j) => {
         if (!j || j.raw) return;
         if (j.error) throw new Error(String(j.error.message || j.error));
+        if (j.usageMetadata)
+          usage = {
+            promptTokens: j.usageMetadata.promptTokenCount || 0,
+            completionTokens: j.usageMetadata.candidatesTokenCount || 0,
+            totalTokens: j.usageMetadata.totalTokenCount || 0,
+          };
         if (j.promptFeedback && j.promptFeedback.blockReason) throw new Error("Google blocked the prompt: " + j.promptFeedback.blockReason);
         const c = j.candidates && j.candidates[0];
         if (!c) return;
         readParts(c.content && c.content.parts);
         if (c.finishReason) finish = c.finishReason;
       });
-      return { text, reasoning, toolCalls: finishCalls(calls), finish, usage: null };
+      return { text, reasoning, toolCalls: finishCalls(calls), finish, usage };
     } catch (e) {
       throw fetchError(e, p, ab.timedOut(), !!(o.signal && o.signal.aborted));
     } finally {
@@ -1879,14 +2013,49 @@
     }
   }
 
-  function streamChat(o) {
+  function streamChatOnce(o) {
     const p = o.provider;
     if (!p) return Promise.reject(new Error("No provider selected."));
     if (!p.base) return Promise.reject(new Error("Set a base URL for " + p.name + " in Settings."));
-    if (!p.model) return Promise.reject(new Error("Pick a model in Settings."));
+    if (!resolveModel(p, o)) return Promise.reject(new Error("Pick a model in Settings."));
     if (p.type === "anthropic") return streamAnthropic(o);
     if (p.type === "google") return streamGoogle(o);
     return streamOpenAI(o);
+  }
+
+  async function streamChat(o) {
+    const p = o.provider;
+    if (!p) throw new Error("No provider selected.");
+    if (!p.base) throw new Error("Set a base URL for " + p.name + " in Settings.");
+    const model = resolveModel(p, o);
+    if (!model) throw new Error("Pick a model in Settings.");
+    const opts = { ...o, model };
+    if (opts.tools && modelCapability(p, model).tools === false) opts.tools = [];
+    let emitted = false;
+    const emit = opts.onEvent;
+    opts.onEvent = (ev) => {
+      emitted = true;
+      if (emit) emit(ev);
+    };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await streamChatOnce(opts);
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (!emitted && S.cfg.nativeReasoning && !opts._noThinking && /thinking|thought_signature|thoughtSignature/i.test(msg) && (p.type === "google" || p.type === "anthropic")) {
+          opts._noThinking = true;
+          continue;
+        }
+        if (!emitted && opts.tools && opts.tools.length && !opts._noTools && /tool|function.?call|tool_choice/i.test(msg)) {
+          opts._noTools = true;
+          opts.tools = [];
+          continue;
+        }
+        if (emitted || attempt >= 2 || !isRetryableError(e) || (o.signal && o.signal.aborted)) throw e;
+        const wait = e.retryAfterMs ? clamp(e.retryAfterMs, 250, 30000) : Math.min(4000, 600 * Math.pow(2, attempt) + Math.random() * 250);
+        await sleepAbort(wait, o.signal);
+      }
+    }
   }
 
   function complete(o) {
@@ -1913,13 +2082,41 @@
       if (!res.ok) throw await providerError(res, p);
       const j = await res.json().catch(() => ({}));
       let ids = [];
-      if (Array.isArray(j.data)) ids = j.data.map((x) => (typeof x === "string" ? x : x && x.id)).filter(Boolean);
-      else if (Array.isArray(j.models)) ids = j.models
-        .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
-        .map((m) => String(m.name || "").replace(/^models\//, ""))
-        .filter(Boolean);
-      ids = [...new Set(ids.map(String))].filter(isChatModel).sort((a, b) => a.localeCompare(b));
+      const meta = {};
+      const putMeta = (id, item) => {
+        if (!id || !isObj(item)) return;
+        const arch = isObj(item.architecture) ? item.architecture : isObj(item.capabilities) ? item.capabilities : item;
+        const inputs = arch.input_modalities || arch.inputModalities || item.input_modalities || [];
+        const outputs = arch.output_modalities || arch.outputModalities || item.output_modalities || [];
+        const m = {};
+        if (Array.isArray(inputs) && inputs.length) m.vision = inputs.includes("image");
+        if (typeof arch.tools === "boolean") m.tools = arch.tools;
+        else if (typeof item.supports_tools === "boolean") m.tools = item.supports_tools;
+        else if (typeof item.supportsTools === "boolean") m.tools = item.supportsTools;
+        if (Array.isArray(outputs) && outputs.length) m.text = outputs.includes("text");
+        const ctxLen = item.context_length || item.inputTokenLimit || item.max_model_len;
+        if (ctxLen) m.contextTokens = Number(ctxLen) || undefined;
+        if (Object.keys(m).length) meta[String(id)] = m;
+      };
+      if (Array.isArray(j.data)) {
+        ids = j.data.map((x) => {
+          const id = typeof x === "string" ? x : x && x.id;
+          if (id && isObj(x)) putMeta(String(id), x);
+          return id;
+        }).filter(Boolean);
+      } else if (Array.isArray(j.models)) {
+        ids = j.models
+          .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
+          .map((m) => {
+            const id = String(m.name || "").replace(/^models\//, "");
+            if (id) putMeta(id, m);
+            return id;
+          })
+          .filter(Boolean);
+      }
+      ids = [...new Set(ids.map(String))].filter((id) => isChatModel(id) && meta[id]?.text !== false).sort((a, b) => a.localeCompare(b));
       p.models = ids;
+      p.modelMeta = meta;
       saveConfigSoon();
       return ids;
     } catch (e) {
@@ -2011,7 +2208,10 @@
         if (j && j.id === id) result = j;
       } else {
         await readSse(res, (j) => {
-          if (j && j.id === id && !result) result = j;
+          if (j && j.id === id && !result) {
+            result = j;
+            return true;
+          }
         });
       }
       if (!result) {
@@ -2057,12 +2257,15 @@
     let cursor = null,
       all = [],
       pages = 0;
+    const seen = new Set();
     do {
       const r = await mcpRpc(server, "tools/list", cursor ? { cursor } : {});
       if (r && Array.isArray(r.tools)) all.push(...r.tools);
       cursor = r && r.nextCursor;
       pages++;
-    } while (cursor && pages < 10);
+      if (cursor && seen.has(cursor)) break;
+      if (cursor) seen.add(cursor);
+    } while (cursor && pages < 50);
     st.tools = all.filter((t) => t && t.name);
     server.toolsCache = st.tools.map((t) => ({ name: t.name, description: String(t.description || "").slice(0, 200) }));
     saveConfigSoon();
@@ -2072,6 +2275,7 @@
   async function mcpCall(server, name, args) {
     const r = await mcpRpc(server, "tools/call", { name, arguments: isObj(args) ? args : {} });
     const parts = [];
+    if (r && r.structuredContent !== undefined) parts.push(JSON.stringify(r.structuredContent).slice(0, 8000));
     for (const c of (r && r.content) || []) {
       if (!c) continue;
       if (c.type === "text") parts.push(String(c.text || ""));
@@ -2416,8 +2620,6 @@
 
   /* Live Code lives in the same page as this mod. Its in-page API works on a phone,
    * in a browser tab or in an installed app — no Node bridge or token required. */
-  const LIVE_ALLOWED = new Set();
-
   function liveCodeApi() {
     const editor = window.NAB_LIVE_EDITOR;
     return editor && editor.inPage ? editor.inPage : null;
@@ -2433,10 +2635,24 @@
   }
 
   async function approveLiveCode(name, args) {
-    if (S.cfg.autoApproveTools || LIVE_ALLOWED.has(name)) return true;
-    const pseudo = { name: "Live Code", autoApprove: false, allowedTools: [...LIVE_ALLOWED] };
+    if (S.cfg.autoApproveTools || (S.cfg.localApprovedTools || []).includes(name)) return true;
+    const pseudo = { name: "Live Code", autoApprove: false, approvedTools: (S.cfg.localApprovedTools || []).slice() };
     const ok = await approveTool(pseudo, name, args);
-    if (pseudo.allowedTools.includes(name)) LIVE_ALLOWED.add(name);
+    if (pseudo.approvedTools.includes(name)) {
+      S.cfg.localApprovedTools = pseudo.approvedTools.slice();
+      await saveConfig();
+    }
+    return ok;
+  }
+
+  async function approveLocalRead(name, args) {
+    if (S.cfg.autoApproveTools || (S.cfg.localApprovedTools || []).includes(name)) return true;
+    const pseudo = { name: "This device", autoApprove: false, approvedTools: (S.cfg.localApprovedTools || []).slice() };
+    const ok = await approveTool(pseudo, name, args);
+    if (pseudo.approvedTools.includes(name)) {
+      S.cfg.localApprovedTools = pseudo.approvedTools.slice();
+      await saveConfig();
+    }
     return ok;
   }
 
@@ -2544,7 +2760,9 @@
         const path = String((args && args.path) || "").trim();
         if (!path) return { content: "Missing path.", isError: true };
         const content = String((args && args.content) || "");
-        if (!(await approveLiveCode("live_code_write_file", { path, bytes: content.length }))) {
+        const check = validateMod(content);
+        if (!check.ok) return { content: "Live Code write blocked by validation:\n" + JSON.stringify(check.issues, null, 2), isError: true };
+        if (!(await approveLiveCode("live_code_write_file", { path, bytes: content.length, preview: content.slice(0, 1200), validation: check.issues.slice(0, 3) }))) {
           return { content: "The player declined the Live Code write.", isError: true };
         }
         try {
@@ -2564,7 +2782,15 @@
         if (!api) return liveCodeMissing();
         const path = String((args && args.path) || "").trim();
         if (!path) return { content: "Missing path.", isError: true };
-        if (!(await approveLiveCode("live_code_run_file", { path }))) {
+        let check = null;
+        try {
+          const file = await api.readFile(path);
+          check = validateMod(file && file.content);
+          if (!check.ok) return { content: "Live Code run blocked by validation:\n" + JSON.stringify(check.issues, null, 2), isError: true };
+        } catch (e) {
+          return { content: "Could not read the file before running: " + String((e && e.message) || e), isError: true };
+        }
+        if (!(await approveLiveCode("live_code_run_file", { path, validation: check ? check.issues.slice(0, 3) : [] }))) {
           return { content: "The player declined the Live Code run.", isError: true };
         }
         try {
@@ -2594,6 +2820,10 @@
     if (meta.kind === "local") {
       const tool = LOCAL_TOOLS.find((t) => t.name === meta.localName);
       if (!tool) throw new Error("Local tool missing: " + meta.localName);
+      if (meta.localName === "read_installed_mod" || meta.localName === "live_code_read_file" || meta.localName === "live_code_console") {
+        const gateArgs = meta.localName === "read_installed_mod" ? { id: safeArgs.id || "" } : { path: safeArgs.path || "", limit: safeArgs.limit || "" };
+        if (!(await approveLocalRead(meta.localName, gateArgs))) return { content: "The player declined this read.", isError: true };
+      }
       return tool.run(safeArgs, signal);
     }
     const server = (S.cfg.mcpServers || []).find((s) => s.id === meta.serverId);
@@ -2605,6 +2835,70 @@
     result.ms = Date.now() - started;
     result.label = meta.label;
     return result;
+  }
+
+  function sandboxSmokeTest(code) {
+    return new Promise((resolve) => {
+      try {
+        if (!document || typeof document.createElement !== "function" || !("iframe" in document.createElement("iframe"))) {
+          return resolve({ ok: true, skipped: true });
+        }
+      } catch {
+        return resolve({ ok: true, skipped: true });
+      }
+      const errors = [];
+      let done = false;
+      let timer = 0;
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try {
+          frame.remove();
+        } catch {}
+        resolve(v);
+      };
+      frame.onerror = () => finish({ ok: true, skipped: true });
+      frame.onload = () => {
+        try {
+          const w = frame.contentWindow;
+          if (!w || !w.document) return finish({ ok: true, skipped: true });
+          w.addEventListener("error", (e) => errors.push(String((e && e.message) || (e && e.error) || "error").slice(0, 200)));
+          try {
+            w.fetch = () => Promise.reject(new Error("Network disabled in smoke test"));
+          } catch {}
+          try {
+            w.XMLHttpRequest = undefined;
+          } catch {}
+          try {
+            w.navigator.sendBeacon = () => false;
+          } catch {}
+          w.state = { age: 30, birthYear: 1996, money: 1000, cash: 100, dead: false, job: null, country: "Test", stats: { Happiness: 50, Health: 50, Smarts: 50, Looks: 50 }, family: [], cars: [] };
+          w.say = () => {};
+          w.renderStats = () => {};
+          w.notice = () => {};
+          w.jCard = () => {};
+          w.play = () => {};
+          w.MOD_SWITCH = { menuRow: () => {} };
+          w.MOD_SOURCES = { register: () => true };
+          const btn = w.document.createElement("button");
+          btn.id = "ageBtn";
+          w.document.body.appendChild(btn);
+          const s = w.document.createElement("script");
+          s.textContent = String(code == null ? "" : code);
+          w.document.head.appendChild(s);
+        } catch (e) {
+          return finish({ ok: false, error: String((e && e.message) || e).slice(0, 200) });
+        }
+        setTimeout(() => finish(errors.length ? { ok: false, error: errors[0] } : { ok: true }), 300);
+      };
+      frame.srcdoc = "<!doctype html><html><head></head><body></body></html>";
+      document.body.appendChild(frame);
+      timer = setTimeout(() => finish(errors.length ? { ok: false, error: errors[0] } : { ok: true, skipped: true }), 1500);
+    });
   }
 
   function syntaxCheck(code) {
@@ -2711,12 +3005,36 @@
 
   function buildHistory(chat) {
     const limit = clamp(num(S.cfg.historyTurns, 10), 0, 30);
-    const list = (chat.messages || []).slice(-limit);
+    const sliced = (chat.messages || []).slice(-limit);
+    while (sliced.length > 1 && sliced[0].role !== "user") sliced.shift();
     let lastUser = -1;
-    list.forEach((m, i) => {
+    let lastCodeMsg = null;
+    sliced.forEach((m, i) => {
       if (m.role === "user") lastUser = i;
+      if (m.role === "assistant" && m.code) lastCodeMsg = m;
     });
-    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0, i === lastUser));
+    const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
+    const kept = [];
+    let tokens = 0;
+    for (let i = sliced.length - 1; i >= 0; i--) {
+      const m = sliced[i];
+      const shortCode = m.role === "assistant" && m.code && m !== lastCodeMsg ? 2000 : 0;
+      const neutral = messageToNeutral(m, shortCode, i === lastUser);
+      const est = estimateTokens(JSON.stringify(neutral)) + ((neutral.images || []).length * 1200);
+      if (kept.length && tokens + est > budget) break;
+      kept.unshift(neutral);
+      tokens += est;
+    }
+    while (kept.length > 1 && kept[0].role !== "user") kept.shift();
+    return kept;
+  }
+
+  function buildHistorySafe() {
+    try {
+      return S.chat ? buildHistory(S.chat) : [];
+    } catch {
+      return [];
+    }
   }
 
   function setStage(stage, extra) {
@@ -2996,6 +3314,7 @@
     let usage = checkpoint.usage || null;
     let collected = checkpoint.writtenText || "";
     let truncated = !!checkpoint.truncated;
+    let toolResultChars = (checkpoint.toolLog || []).reduce((n, t) => n + String((t && t.result) || "").length, 0);
     const startRound = Math.max(0, num(checkpoint.rounds, 0));
     for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
       checkpoint.rounds = round;
@@ -3034,6 +3353,9 @@
         } catch (e) {
           result = { content: "Tool failed: " + String((e && e.message) || e), isError: true };
         }
+        const allowance = Math.max(2000, 60000 - toolResultChars);
+        result.content = truncate(String(result.content || ""), allowance);
+        toolResultChars += result.content.length;
         toolLog.push({
           name: (S.toolMap && S.toolMap[tc.name] && S.toolMap[tc.name].label) || tc.name,
           args: tc.args,
@@ -3365,6 +3687,14 @@
     if (S.run) return toast("Still working", "Wait for the current reply to finish, or press Stop.");
     if (!S.ready) await loadBoot();
     const chat = await ensureChat();
+    const hasImage = (atts || []).some((a) => a && a.k === "img");
+    if (hasImage) {
+      const cap = modelCapability(activeProvider(), activeModel());
+      if (cap.vision === false) {
+        toast("Vision not supported", "The selected model does not accept images. Pick a vision model or remove the photo.");
+        return;
+      }
+    }
     chat.resume = null; // a new request supersedes an interrupted one
     chat.messages.push({ id: uid("m"), role: "user", content, atts: atts || [], ts: Date.now(), providerId: provider().id, model: activeModel() });
     updateChatTitle(chat);
@@ -3580,6 +3910,7 @@
       ".aipp-host{position:absolute;left:0;right:0;bottom:0;z-index:20;pointer-events:auto}",
       ".aipp-host .ig-bar{position:static;padding-bottom:calc(8px + env(safe-area-inset-bottom))}",
       ".aipp-host .ig-chip.quick{height:auto;display:inline-block;padding:7px 11px;border-radius:999px;white-space:nowrap;max-width:none;font-size:11.5px;color:var(--tx);cursor:pointer}",
+      ".ig-chip button.ig-chip-x{position:absolute;right:4px;top:2px;width:20px;height:20px;border:0;border-radius:50%;background:#000a;color:#fff;font:inherit;font-size:12px;line-height:20px;text-align:center;cursor:pointer;padding:0}",
       ".aipp-toast{display:none;position:absolute;left:10px;right:10px;bottom:10px;z-index:80;padding:10px 12px;border-radius:12px;background:#ff5b6b;color:#fff;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.3)}",
       ".aipp-toast.show{display:block}",
       "@media (prefers-reduced-motion:reduce){.ig-dots i{animation:none}}",
@@ -3679,8 +4010,7 @@
     if (p && p.stockKey) {
       const current = chatModel();
       const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
-      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS_L.map(opt).join("") + "</optgroup>" +
-        '<optgroup label="UnoRouter">' + STOCK_MODELS_U.map(opt).join("") + "</optgroup>";
+      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS.map(opt).join("") + "</optgroup>";
     }
     const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
@@ -3704,7 +4034,7 @@
     return [
       '<div class="ig-head" style="' + igVars() + '">',
       '<img class="ig-av" src="emoji/2728.png" alt="">',
-      "<div><b>Mod maker+</b><select data-aipp-change=\"chatModel\" title=\"Model\">" + modelOptions() + "</select></div>",
+      "<div><b>Mod maker+</b><select aria-label=\"Model\" data-aipp-change=\"chatModel\" title=\"Model\">" + modelOptions() + "</select></div>",
       '<button type="button" class="ipal" data-aipp-act="settings" data-tab="provider" title="' + esc(providerLabel(activeProvider())) + '">' + esc(providerLabel(activeProvider()).slice(0, 9)) + "</button>",
       '<button type="button" class="ipal on" data-aipp-act="mode" title="Reasoning depth">' + esc(modeName(activeMode())) + "</button>",
       servers ? '<button type="button" class="ipal" data-aipp-act="settings" data-tab="tools">MCP ' + servers + "</button>" : "",
@@ -3749,17 +4079,19 @@
     ].join("");
   }
 
-  function attChip(a, i) {
+  function attChip(a, i, interactive) {
     if (!a) return "";
-    if (a.k === "img") return '<div class="ig-chip"><img src="' + esc(a.data) + '" alt=""><u data-aipp-act="del-att" data-i="' + i + '">×</u></div>';
-    return '<div class="ig-chip">' + esc(a.name || a.text || "file") + '<u data-aipp-act="del-att" data-i="' + i + '">×</u></div>';
+    const del = interactive ? '<button type="button" class="ig-chip-x" aria-label="Remove attachment" data-aipp-act="del-att" data-i="' + i + '">×</button>' : "";
+    if (a.k === "img") return '<div class="ig-chip"><img src="' + esc(a.data) + '" alt="">' + del + "</div>";
+    return '<div class="ig-chip">' + esc(a.name || a.text || "file") + del + "</div>";
   }
 
-  function detail(summary, body, open, rawSummary) {
-    return '<details class="ix"' + (open ? " open" : "") + "><summary>" + (rawSummary ? summary : esc(summary)) + '</summary><div class="ixb">' + body + "</div></details>";
+  function detail(summary, body, open, rawSummary, key) {
+    const isOpen = open || (key && S.ui.openDetails && S.ui.openDetails[key]);
+    return '<details class="ix"' + (key ? ' data-aipp-detail="' + esc(key) + '"' : "") + (isOpen ? " open" : "") + "><summary>" + (rawSummary ? summary : esc(summary)) + '</summary><div class="ixb">' + body + "</div></details>";
   }
 
-  function planHtml(plan) {
+  function planHtml(plan, key) {
     if (!plan) return "";
     const li = (arr) => (arr && arr.length ? "<ul>" + arr.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "");
     return detail(
@@ -3768,10 +4100,13 @@
         "<b>APIs</b>" + (plan.apis && plan.apis.length ? "<ul>" + plan.apis.map((a) => "<li><code>" + esc(a.name) + "</code> — " + esc(a.why) + "</li>").join("") + "</ul>" : "<p>none listed</p>") +
         "<b>Risks</b>" + li(plan.risks) +
         (plan.openQuestions && plan.openQuestions.length ? "<b>Open questions</b>" + li(plan.openQuestions) : ""),
+      false,
+      false,
+      key,
     );
   }
 
-  function reviewHtml(r) {
+  function reviewHtml(r, key) {
     if (!r) return "";
     const badge = r.verdict === "pass" ? '<span class="ibadge ok">checked</span>'
       : r.verdict === "fix" ? '<span class="ibadge warn">issues</span>'
@@ -3786,16 +4121,17 @@
       issues + diff + (r.static ? "<p>" + r.static.stats.lines + " lines · ~" + r.static.stats.tokens + " tokens</p>" : ""),
       !!(r.issues && r.issues.length),
       true,
+      key,
     );
   }
 
-  function toolsHtml(log) {
+  function toolsHtml(log, key) {
     if (!log || !log.length) return "";
     const body = log
       .map((t) => "<p><b>" + esc(t.name) + "</b> " + (t.isError ? '<span class="ibadge err">error</span>' : '<span class="ibadge ok">ok</span>') + (t.ms ? " " + t.ms + "ms" : "") + "</p>" +
         "<pre>" + esc(JSON.stringify(t.args || {}, null, 2).slice(0, 900)) + "</pre><pre>" + esc(truncate(t.result, 2500)) + "</pre>")
       .join("");
-    return detail("Tools used (" + log.length + ")", body);
+    return detail("Tools used (" + log.length + ")", body, false, false, key);
   }
 
   function codeCard(m, id) {
@@ -3808,7 +4144,8 @@
       '<button type="button" class="s" data-aipp-act="copy" data-id="' + esc(id) + '">Copy code</button>',
       "</div>",
       '<div class="iact"><button type="button" data-aipp-act="download" data-id="' + esc(id) + '">Save .js</button>' +
-      '<button type="button" data-aipp-act="improve" data-id="' + esc(id) + '">Improve</button></div>',
+      '<button type="button" data-aipp-act="improve" data-id="' + esc(id) + '">Improve</button>' +
+      '<button type="button" data-aipp-act="regenerate" data-id="' + esc(id) + '">Regenerate</button></div>',
       "</div>",
     ].join("");
   }
@@ -3824,9 +4161,12 @@
     const showTime = !i || !list[i - 1] || m.ts - list[i - 1].ts > 30 * 60000;
     const time = showTime ? '<div class="ig-time">' + esc(igTime(m.ts)) + "</div>" : "";
     if (m.role === "user") {
-      const atts = (m.atts || []).map(attChip).join("");
+      const atts = (m.atts || []).map((a) => attChip(a, 0, false)).join("");
       return time + '<div class="ig-row me"><div class="ig-col">' + atts +
-        (m.content ? '<div class="ig-b">' + esc(m.content) + "</div>" : "") + "</div></div>";
+        (m.content ? '<div class="ig-b">' + esc(m.content) + "</div>" : "") +
+        '<div class="iact"><button type="button" data-aipp-act="edit-msg" data-id="' + id + '">Edit</button>' +
+        '<button type="button" data-aipp-act="del-msg" data-id="' + id + '">Delete</button></div>' +
+        "</div></div>";
     }
     if (m.error) {
       return time + '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col"><div class="ig-b ierr">' +
@@ -3838,12 +4178,12 @@
     return [
       time,
       '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col">',
-      m.reasoning && S.cfg.nativeReasoning ? detail("Thinking", '<pre class="ig-code">' + esc(truncate(m.reasoning, 8000)) + "</pre>") : "",
-      planHtml(m.plan),
+      m.reasoning && S.cfg.nativeReasoning ? detail("Thinking", '<pre class="ig-code">' + esc(truncate(m.reasoning, 8000)) + "</pre>", false, false, id + ":think") : "",
+      planHtml(m.plan, id + ":plan"),
       split.prose ? '<div class="ig-b">' + esc(split.prose) + "</div>" : "",
       codeCard({ code: split.code }, id),
-      reviewHtml(m.review),
-      toolsHtml(m.toolLog),
+      reviewHtml(m.review, id + ":review"),
+      toolsHtml(m.toolLog, id + ":tools"),
       "</div></div>",
     ].join("");
   }
@@ -3861,11 +4201,11 @@
     const code = d.code || split.code;
     return [
       '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col">',
-      planHtml(d.plan),
+      planHtml(d.plan, "pending:plan"),
       prose ? '<div class="ig-b">' + esc(prose) + '</div><div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span></div>' : '<div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span> ' + esc(labels[S.run.stage] || "Working") + "</div>",
-      reviewHtml(d.review),
+      reviewHtml(d.review, "pending:review"),
       code ? '<div class="ig-b"><div class="ig-code">' + esc(truncate(code, 30000)) + "</div></div>" : "",
-      toolsHtml(d.toolLog),
+      toolsHtml(d.toolLog, "pending:tools"),
       "</div></div>",
     ].join("");
   }
@@ -3882,7 +4222,13 @@
       return '<div class="ig-panel">' + EMOJIS.map((e) => '<button type="button" data-aipp-act="aiemo">' + e + "</button>").join("") + "</div>";
     }
     if (panel === "sticker") {
-      return '<div class="ig-panel">' + STICKERS.map((c) => '<button type="button" data-aipp-act="aistk" data-code="' + c + '"><img src="emoji/' + c + '.png" alt=""></button>').join("") + "</div>";
+      return '<div class="ig-panel">' + STICKERS.map((c) => {
+        let label = "Sticker";
+        try {
+          label = String.fromCodePoint(...c.split("-").map((h) => parseInt(h, 16)));
+        } catch {}
+        return '<button type="button" aria-label="Send sticker ' + esc(label) + '" data-aipp-act="aistk" data-code="' + c + '"><img src="emoji/' + c + '.png" alt=""></button>';
+      }).join("") + "</div>";
     }
     return "";
   }
@@ -3895,7 +4241,7 @@
       : "";
     return [
       '<div class="ig-bar" style="' + igVars() + '"' + bg + ">",
-      atts.length ? '<div class="ig-chips">' + atts.map(attChip).join("") + "</div>" : "",
+      atts.length ? '<div class="ig-chips">' + atts.map((a, i) => attChip(a, i, true)).join("") + "</div>" : "",
       '<div class="ig-chips">' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
       composerPanelHtml(),
       '<div class="ig-pill">',
@@ -3992,11 +4338,16 @@
       ? ' style="background:linear-gradient(' + (igLight() ? "rgba(255,255,255,.6),rgba(255,255,255,.6)" : "rgba(0,0,0,.4),rgba(0,0,0,.4)") + '),url(' + esc(wallpaperSrc(S.ui.aiWp)) + ') center/cover"'
       : "";
     S.ui.chatRendered = true;
+    const ae = document.activeElement;
+    const focusKey =
+      ae && list.contains(ae) && ae.dataset && ae.dataset.aippAct
+        ? { act: ae.dataset.aippAct, id: ae.dataset.id || "", tab: ae.dataset.tab || "" }
+        : null;
     S.ui.rendering = true;
     list.innerHTML = [
       '<div class="ig" style="' + igVars() + '">',
       headerHtml(),
-      '<div id="aippStatus" class="aipp-status' + (S.ui.status ? " on" : "") + '">' + esc(S.ui.status || "") + "</div>",
+      '<div id="aippStatus" role="status" aria-live="polite" class="aipp-status' + (S.ui.status ? " on" : "") + '">' + esc(S.ui.status || "") + "</div>",
       '<div class="ig-msgs"' + bg + ">" + introHtml() + msgs.map((m, i) => msgHtml(m, i, msgs)).join("") + pendingHtml() + resumeHtml() + "</div>",
       '<div id="aippSpacer" style="height:150px"></div>',
       "</div>",
@@ -4006,6 +4357,16 @@
     mountToast();
     list.scrollTop = follow ? list.scrollHeight : prevTop;
     setStatus(S.ui.status || "");
+    if (focusKey) {
+      const target = qsa('[data-aipp-act="' + focusKey.act + '"]', list).find(
+        (el) => (el.dataset.id || "") === focusKey.id && (el.dataset.tab || "") === focusKey.tab,
+      );
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {}
+      }
+    }
     requestAnimationFrame(() => {
       S.ui.rendering = false;
     });
@@ -4061,7 +4422,7 @@
 
   async function approveTool(server, name, args) {
     if (S.cfg.autoApproveTools || server.autoApprove) return true;
-    if ((server.allowedTools || []).includes(name)) return true;
+    if (((server && server.approvedTools) || []).includes(name)) return true;
     const body =
       "<p><b>" + esc(server.name) + "</b> wants to run <b>" + esc(name) + "</b>. It can read or change things on that server.</p>" +
       "<pre>" + esc(JSON.stringify(args || {}, null, 2).slice(0, 1400)) + "</pre>";
@@ -4075,7 +4436,7 @@
       ],
     });
     if (choice === "always") {
-      server.allowedTools = [...new Set((server.allowedTools || []).concat([name]))];
+      server.approvedTools = [...new Set(((server && server.approvedTools) || []).concat([name]))];
       await saveConfig();
       toast("Tool allowed", "Always allow on for " + name + ".");
     }
@@ -4183,8 +4544,8 @@
     ];
     if (stock) {
       const keys = p.stockKeys || {};
-      const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      const got = [keys.literouter ? "LiteRouter" : ""].filter(Boolean);
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only. UnoRouter stock is disabled by its owner." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
     } else {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
@@ -4199,8 +4560,7 @@
     );
     if (stock) {
       out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
-      out.push('<label class="aipp-field"><span>UnoRouter endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.unorouter.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">Both keys and endpoints are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+      out.push('<p class="aipp-hint">The LiteRouter key and endpoint are taken from the Workshop script and cannot be edited or revealed here. UnoRouter stock models are disabled by their owner.</p>');
     } else {
       out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
       out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
@@ -4247,6 +4607,8 @@
       '<input type="range" min="0" max="1" step="0.05" value="' + num(S.cfg.temperature, 0.4) + '" data-aipp-range="temperature"></label>',
       '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 8192) + '" data-aipp-field="maxTokens"></label>',
       '<label class="aipp-field"><span>History turns sent to the model</span><input class="aipp-input" type="number" min="0" max="30" value="' + num(S.cfg.historyTurns, 10) + '" data-aipp-field="historyTurns"></label>',
+      '<label class="aipp-field"><span>Context budget (estimated tokens)</span><input class="aipp-input" type="number" min="4000" max="200000" step="1000" value="' + num(S.cfg.contextTokens, 32000) + '" data-aipp-field="contextTokens"></label>',
+      '<p class="aipp-hint">Current chat context is about ' + estimateTokens(JSON.stringify(buildHistorySafe())) + ' tokens.</p>',
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="stream"' + (S.cfg.stream ? " checked" : "") + "><span>Stream replies as they are written</span></label>",
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="nativeReasoning"' + (S.cfg.nativeReasoning ? " checked" : "") + "><span>Ask the provider for native reasoning/thinking (if supported)</span></label>",
       '<label class="aipp-field"><span>Reasoning effort (OpenRouter-style)</span><select class="aipp-select" data-aipp-change="effort">' +
@@ -4293,7 +4655,8 @@
       '<div class="aipp-card"><b>Export</b>',
       '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="export-chats">Export chats</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="export-config">Export settings (no keys)</button></div>',
-      '<p class="aipp-hint">Exports never include API keys or MCP tokens unless you choose the explicit option.</p></div>',
+      '<p class="aipp-hint">Chat exports include messages, images/files, tool logs and checkpoints. Keys are stripped unless you choose the explicit option.</p>' +
+      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="rememberKeys"' + (S.cfg.rememberKeys ? " checked" : "") + '><span>Remember API keys on this device (stored unencrypted in IndexedDB)</span></label></div>',
       '<div class="aipp-card"><b>Import</b><div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="import">Pick an export .json</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="legacy-import">Import old Make a mod chat</button></div></div>',
       '<div class="aipp-card"><b>Clean up</b><div class="aipp-act">' +
@@ -4319,7 +4682,7 @@
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
     const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
-    const stockU = p.stockKey ? STOCK_MODELS_U.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockU = []; // UnoRouter stock is disabled by its owner (key rejected); LiteRouter stock remains.
     const stockCount = stockL.length + stockU.length;
     const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
@@ -4377,7 +4740,7 @@
     const filter = String(S.ui.chatFilter || "").toLowerCase();
     const list = gameList();
     if (!list) return;
-    const chats = S.chats.filter((c) => !filter || String(c.title || "").toLowerCase().includes(filter));
+    const chats = S.chats.filter((c) => !filter || String(c.title || "").toLowerCase().includes(filter) || (c.messages || []).some((m) => String(m.content || "").toLowerCase().includes(filter) || String(m.code || "").toLowerCase().includes(filter)));
     list.innerHTML = [
       '<div class="aipp-card"><label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="chatFilter" value="' + esc(S.ui.chatFilter || "") + '" placeholder="chat title"></label>' +
       '<button type="button" class="aipp-btn primary" data-aipp-act="newchat">+ New chat</button></div>',
@@ -4493,6 +4856,10 @@
       if (S.view !== "chat" || S.ui.rendering) return;
       S.ui.chatStick = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
     }, { passive: true });
+    list.addEventListener("toggle", (e) => {
+      const d = e.target;
+      if (d && d.dataset && d.dataset.aippDetail) S.ui.openDetails[d.dataset.aippDetail] = !!d.open;
+    }, true);
   }
 
   function safe(fn) {
@@ -4722,6 +5089,7 @@
         renderSettings();
       }),
       "export-chats": safe(async () => {
+        if (!(await confirmModal("Export chats", "<p>This file includes your messages, attached images/files, tool logs and resume checkpoints. API keys are stripped, but chat content is not redacted.</p>"))) return;
         const data = await exportData(false);
         downloadText("ai-mod-maker-chats.json", JSON.stringify(data, null, 2), "application/json");
       }),
@@ -4764,8 +5132,13 @@
         toast("Erased", "Everything was reset.");
         renderSettings();
       }),
-      install: safe(() => {
+      install: safe(async () => {
         if (!code) return toast("Code", "No code to install.");
+        const smoke = await sandboxSmokeTest(code);
+        if (smoke && !smoke.ok && !smoke.skipped) {
+          const go = await confirmModal("Smoke test failed", "<p>" + esc(smoke.error || "The mod threw while loading with stubbed game globals.") + "</p><p>Install it anyway?</p>");
+          if (!go) return toast("Install cancelled", "The mod was not installed.");
+        }
         const r = installGeneratedMod(code, S.chat && S.chat.title);
         toast("Mod installed", r.name + " is on. Reload the game if it does not show up.");
       }),
@@ -4786,7 +5159,37 @@
         if (inp) inp.focus();
       },
       retry: safe(() => regenerateLast()),
-      regenerate: safe(() => regenerateLast()),
+      regenerate: safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        const last = S.chat ? [...(S.chat.messages || [])].reverse().find((m) => m.role === "assistant") : null;
+        if (msg && last && msg.id !== last.id) return toast("Regenerate", "Regenerate works on the latest reply. Scroll to the bottom first.");
+        await regenerateLast();
+      }),
+      "edit-msg": safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        if (!msg) return;
+        const next = typeof prompt === "function" ? prompt("Edit your message:", msg.content || "") : null;
+        if (next == null) return;
+        const idx = (S.chat.messages || []).findIndex((m) => m.id === msg.id);
+        if (idx < 0) return;
+        if (!(await confirmModal("Edit message", "<p>This replaces the message and removes every reply after it, so you can send the new version.</p>"))) return;
+        S.chat.messages.length = idx + 1;
+        S.chat.messages[idx].content = String(next).slice(0, MAX_MESSAGE_CHARS);
+        S.chat.resume = null;
+        await saveChat(S.chat);
+        renderChat();
+      }),
+      "del-msg": safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        if (!msg) return;
+        if (!(await confirmModal("Delete message", "<p>This message and everything after it will be removed from this chat.</p>"))) return;
+        const idx = (S.chat.messages || []).findIndex((m) => m.id === msg.id);
+        if (idx < 0) return;
+        S.chat.messages.length = idx;
+        S.chat.resume = null;
+        await saveChat(S.chat);
+        renderChat();
+      }),
       resume: safe(() => resumeRun()),
       "discard-resume": safe(() => discardResume()),
       quick: () => {
@@ -4927,9 +5330,12 @@
         saveConfigSoon();
       }
     }
-    if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns") {
+    if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns" || t.dataset.aippField === "contextTokens") {
       const key = t.dataset.aippField;
-      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 8192 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
+      const lo = key === "maxTokens" ? 256 : key === "contextTokens" ? 4000 : 0;
+      const hi = key === "historyTurns" ? 30 : key === "contextTokens" ? 200000 : 32000;
+      const fb = key === "maxTokens" ? 8192 : key === "contextTokens" ? 32000 : 10;
+      S.cfg[key] = clamp(num(t.value, fb), lo, hi);
       saveConfigSoon();
     }
   }
@@ -4945,7 +5351,7 @@
         saveConfigSoon();
       } else if (field === "chatFilter" || field === "modelFilter") {
         S.ui[field] = t.value;
-      } else if (field === "headers" || field === "maxTokens" || field === "historyTurns") {
+      } else if (field === "headers" || field === "maxTokens" || field === "historyTurns" || field === "contextTokens") {
         // Applied on change, so typing JSON or numbers does not fight the field.
       } else {
         const p = settingsProvider();
@@ -5067,6 +5473,12 @@
     mergeConfig,
     discoverStockKey,
     discoverStockKeys,
+    resolveModel,
+    modelCapability,
+    isRetryableError,
+    sanitizeImportedChat,
+    sandboxSmokeTest,
+    buildHistorySafe,
     keyFromScript,
     unscrambleKey,
     stockRoute,

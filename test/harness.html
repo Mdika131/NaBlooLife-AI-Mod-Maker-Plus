@@ -141,8 +141,8 @@ window.fetch = async (url, opts) => {
   }
   if (u.includes("/chat/completions")) {
     const system = (body.messages[0] && body.messages[0].content) || "";
-    if (window.__failNextWriter && !/planning stage|strict reviewer|repair a/i.test(system)) {
-      window.__failNextWriter = false;
+    if (window.__failWriterTimes > 0 && !/planning stage|strict reviewer|repair a/i.test(system)) {
+      window.__failWriterTimes--;
       return jsonResponse({ error: { message: "Simulated network stop" } }, 500);
     }
     if (system.includes("planning stage")) {
@@ -159,7 +159,7 @@ window.fetch = async (url, opts) => {
     if (window.__truncatedNext && plainWriter) {
       window.__truncatedNext = false;
       window.__continuing = true;
-      return sseResponse([{ choices: [{ delta: { content: 'Draft:\n```js\n(() => { "use strict"; if (typeof say === "function") say("edu' }, finish_reason: "length" } }] }]);
+      return sseResponse([{ choices: [{ delta: { content: 'Draft:\n```js\n(() => { "use strict"; if (typeof say === "function") say("edu' }, finish_reason: "length" } ] }]);
     }
     if (window.__continuing && plainWriter) {
       window.__continuing = false;
@@ -268,7 +268,7 @@ window.fetch = async (url, opts) => {
     document.querySelector('#sList [data-aipp-act="new-chat"]').click();
     await sleep(300);
     const S2 = window.AI_MOD_MAKER_PLUS.state;
-    window.__failNextWriter = true;
+    window.__failWriterTimes = 3;
     const resumeInput = document.getElementById("aippIn");
     resumeInput.value = "Resume test";
     resumeInput.dispatchEvent(new Event("input", { bubbles: true }));

@@ -48,7 +48,7 @@
 
   async function approveTool(server, name, args) {
     if (S.cfg.autoApproveTools || server.autoApprove) return true;
-    if ((server.allowedTools || []).includes(name)) return true;
+    if (((server && server.approvedTools) || []).includes(name)) return true;
     const body =
       "<p><b>" + esc(server.name) + "</b> wants to run <b>" + esc(name) + "</b>. It can read or change things on that server.</p>" +
       "<pre>" + esc(JSON.stringify(args || {}, null, 2).slice(0, 1400)) + "</pre>";
@@ -62,7 +62,7 @@
       ],
     });
     if (choice === "always") {
-      server.allowedTools = [...new Set((server.allowedTools || []).concat([name]))];
+      server.approvedTools = [...new Set(((server && server.approvedTools) || []).concat([name]))];
       await saveConfig();
       toast("Tool allowed", "Always allow on for " + name + ".");
     }
@@ -170,8 +170,8 @@
     ];
     if (stock) {
       const keys = p.stockKeys || {};
-      const got = [keys.literouter ? "LiteRouter" : "", keys.unorouter ? "UnoRouter" : ""].filter(Boolean);
-      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
+      const got = [keys.literouter ? "LiteRouter" : ""].filter(Boolean);
+      out.push('<p class="aipp-hint"><span class="ibadge ok">built-in key</span> ' + (got.length ? "Loaded from the Workshop: " + got.join(" + ") + ". Hidden and read-only. UnoRouter stock is disabled by its owner." : "Not found — open Workshop in the game, then reopen this screen.") + "</p>");
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="refresh-stock-key">Refresh stock keys</button></div>');
     } else {
       out.push('<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="rename-provider">Rename</button>' +
@@ -186,8 +186,7 @@
     );
     if (stock) {
       out.push('<label class="aipp-field"><span>LiteRouter endpoint (default, managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.literouter.base) + '" disabled></label>');
-      out.push('<label class="aipp-field"><span>UnoRouter endpoint (managed by the game)</span><input class="aipp-input" value="' + esc(PROVIDER_PRESETS.unorouter.base) + '" disabled></label>');
-      out.push('<p class="aipp-hint">Both keys and endpoints are taken from the Workshop script. They cannot be edited or revealed here.</p>');
+      out.push('<p class="aipp-hint">The LiteRouter key and endpoint are taken from the Workshop script and cannot be edited or revealed here. UnoRouter stock models are disabled by their owner.</p>');
     } else {
       out.push('<label class="aipp-field"><span>Base URL</span><input class="aipp-input" data-aipp-field="base" value="' + esc(p.base) + '" spellcheck="false" autocomplete="off"></label>');
       out.push('<label class="aipp-field"><span>API key <span style="opacity:.7">(stored locally, never shown again)</span></span>' +
@@ -234,6 +233,8 @@
       '<input type="range" min="0" max="1" step="0.05" value="' + num(S.cfg.temperature, 0.4) + '" data-aipp-range="temperature"></label>',
       '<label class="aipp-field"><span>Max tokens</span><input class="aipp-input" type="number" min="256" max="32000" value="' + num(S.cfg.maxTokens, 8192) + '" data-aipp-field="maxTokens"></label>',
       '<label class="aipp-field"><span>History turns sent to the model</span><input class="aipp-input" type="number" min="0" max="30" value="' + num(S.cfg.historyTurns, 10) + '" data-aipp-field="historyTurns"></label>',
+      '<label class="aipp-field"><span>Context budget (estimated tokens)</span><input class="aipp-input" type="number" min="4000" max="200000" step="1000" value="' + num(S.cfg.contextTokens, 32000) + '" data-aipp-field="contextTokens"></label>',
+      '<p class="aipp-hint">Current chat context is about ' + estimateTokens(JSON.stringify(buildHistorySafe())) + ' tokens.</p>',
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="stream"' + (S.cfg.stream ? " checked" : "") + "><span>Stream replies as they are written</span></label>",
       '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="nativeReasoning"' + (S.cfg.nativeReasoning ? " checked" : "") + "><span>Ask the provider for native reasoning/thinking (if supported)</span></label>",
       '<label class="aipp-field"><span>Reasoning effort (OpenRouter-style)</span><select class="aipp-select" data-aipp-change="effort">' +
@@ -280,7 +281,8 @@
       '<div class="aipp-card"><b>Export</b>',
       '<div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="export-chats">Export chats</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="export-config">Export settings (no keys)</button></div>',
-      '<p class="aipp-hint">Exports never include API keys or MCP tokens unless you choose the explicit option.</p></div>',
+      '<p class="aipp-hint">Chat exports include messages, images/files, tool logs and checkpoints. Keys are stripped unless you choose the explicit option.</p>' +
+      '<label class="aipp-check"><input type="checkbox" data-aipp-toggle="rememberKeys"' + (S.cfg.rememberKeys ? " checked" : "") + '><span>Remember API keys on this device (stored unencrypted in IndexedDB)</span></label></div>',
       '<div class="aipp-card"><b>Import</b><div class="aipp-act"><button type="button" class="aipp-btn" data-aipp-act="import">Pick an export .json</button>' +
       '<button type="button" class="aipp-btn" data-aipp-act="legacy-import">Import old Make a mod chat</button></div></div>',
       '<div class="aipp-card"><b>Clean up</b><div class="aipp-act">' +
@@ -306,7 +308,7 @@
     const filter = String(S.ui.modelFilter || "").toLowerCase();
     const match = (m) => !filter || String(m).toLowerCase().includes(filter);
     const stockL = p.stockKey ? STOCK_MODELS_L.filter((m) => match(m) && isChatModel(m)) : [];
-    const stockU = p.stockKey ? STOCK_MODELS_U.filter((m) => match(m) && isChatModel(m)) : [];
+    const stockU = []; // UnoRouter stock is disabled by its owner (key rejected); LiteRouter stock remains.
     const stockCount = stockL.length + stockU.length;
     const own = (p.models || []).filter((m) => !isStockModel(m) && match(m) && isChatModel(m));
     const row = (m, badge) =>
@@ -364,7 +366,7 @@
     const filter = String(S.ui.chatFilter || "").toLowerCase();
     const list = gameList();
     if (!list) return;
-    const chats = S.chats.filter((c) => !filter || String(c.title || "").toLowerCase().includes(filter));
+    const chats = S.chats.filter((c) => !filter || String(c.title || "").toLowerCase().includes(filter) || (c.messages || []).some((m) => String(m.content || "").toLowerCase().includes(filter) || String(m.code || "").toLowerCase().includes(filter)));
     list.innerHTML = [
       '<div class="aipp-card"><label class="aipp-field"><span>Filter</span><input class="aipp-input" data-aipp-change="chatFilter" value="' + esc(S.ui.chatFilter || "") + '" placeholder="chat title"></label>' +
       '<button type="button" class="aipp-btn primary" data-aipp-act="newchat">+ New chat</button></div>',
@@ -480,6 +482,10 @@
       if (S.view !== "chat" || S.ui.rendering) return;
       S.ui.chatStick = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
     }, { passive: true });
+    list.addEventListener("toggle", (e) => {
+      const d = e.target;
+      if (d && d.dataset && d.dataset.aippDetail) S.ui.openDetails[d.dataset.aippDetail] = !!d.open;
+    }, true);
   }
 
   function safe(fn) {
@@ -709,6 +715,7 @@
         renderSettings();
       }),
       "export-chats": safe(async () => {
+        if (!(await confirmModal("Export chats", "<p>This file includes your messages, attached images/files, tool logs and resume checkpoints. API keys are stripped, but chat content is not redacted.</p>"))) return;
         const data = await exportData(false);
         downloadText("ai-mod-maker-chats.json", JSON.stringify(data, null, 2), "application/json");
       }),
@@ -751,8 +758,13 @@
         toast("Erased", "Everything was reset.");
         renderSettings();
       }),
-      install: safe(() => {
+      install: safe(async () => {
         if (!code) return toast("Code", "No code to install.");
+        const smoke = await sandboxSmokeTest(code);
+        if (smoke && !smoke.ok && !smoke.skipped) {
+          const go = await confirmModal("Smoke test failed", "<p>" + esc(smoke.error || "The mod threw while loading with stubbed game globals.") + "</p><p>Install it anyway?</p>");
+          if (!go) return toast("Install cancelled", "The mod was not installed.");
+        }
         const r = installGeneratedMod(code, S.chat && S.chat.title);
         toast("Mod installed", r.name + " is on. Reload the game if it does not show up.");
       }),
@@ -773,7 +785,37 @@
         if (inp) inp.focus();
       },
       retry: safe(() => regenerateLast()),
-      regenerate: safe(() => regenerateLast()),
+      regenerate: safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        const last = S.chat ? [...(S.chat.messages || [])].reverse().find((m) => m.role === "assistant") : null;
+        if (msg && last && msg.id !== last.id) return toast("Regenerate", "Regenerate works on the latest reply. Scroll to the bottom first.");
+        await regenerateLast();
+      }),
+      "edit-msg": safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        if (!msg) return;
+        const next = typeof prompt === "function" ? prompt("Edit your message:", msg.content || "") : null;
+        if (next == null) return;
+        const idx = (S.chat.messages || []).findIndex((m) => m.id === msg.id);
+        if (idx < 0) return;
+        if (!(await confirmModal("Edit message", "<p>This replaces the message and removes every reply after it, so you can send the new version.</p>"))) return;
+        S.chat.messages.length = idx + 1;
+        S.chat.messages[idx].content = String(next).slice(0, MAX_MESSAGE_CHARS);
+        S.chat.resume = null;
+        await saveChat(S.chat);
+        renderChat();
+      }),
+      "del-msg": safe(async () => {
+        if (S.run) return toast("Still working", "Wait for the current reply to finish.");
+        if (!msg) return;
+        if (!(await confirmModal("Delete message", "<p>This message and everything after it will be removed from this chat.</p>"))) return;
+        const idx = (S.chat.messages || []).findIndex((m) => m.id === msg.id);
+        if (idx < 0) return;
+        S.chat.messages.length = idx;
+        S.chat.resume = null;
+        await saveChat(S.chat);
+        renderChat();
+      }),
       resume: safe(() => resumeRun()),
       "discard-resume": safe(() => discardResume()),
       quick: () => {
@@ -914,9 +956,12 @@
         saveConfigSoon();
       }
     }
-    if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns") {
+    if (t.dataset.aippField === "maxTokens" || t.dataset.aippField === "historyTurns" || t.dataset.aippField === "contextTokens") {
       const key = t.dataset.aippField;
-      S.cfg[key] = clamp(num(t.value, key === "maxTokens" ? 8192 : 10), key === "maxTokens" ? 256 : 0, key === "maxTokens" ? 32000 : 30);
+      const lo = key === "maxTokens" ? 256 : key === "contextTokens" ? 4000 : 0;
+      const hi = key === "historyTurns" ? 30 : key === "contextTokens" ? 200000 : 32000;
+      const fb = key === "maxTokens" ? 8192 : key === "contextTokens" ? 32000 : 10;
+      S.cfg[key] = clamp(num(t.value, fb), lo, hi);
       saveConfigSoon();
     }
   }
@@ -932,7 +977,7 @@
         saveConfigSoon();
       } else if (field === "chatFilter" || field === "modelFilter") {
         S.ui[field] = t.value;
-      } else if (field === "headers" || field === "maxTokens" || field === "historyTurns") {
+      } else if (field === "headers" || field === "maxTokens" || field === "historyTurns" || field === "contextTokens") {
         // Applied on change, so typing JSON or numbers does not fight the field.
       } else {
         const p = settingsProvider();

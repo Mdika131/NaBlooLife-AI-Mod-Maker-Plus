@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.2.4";
+  const VERSION = "1.2.5";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -224,7 +224,7 @@
     "l:qwen3-coder-next:free",
     "l:qwen3-next-80b-a3b-instruct:free",
   ];
-  const STOCK_MODELS = [...STOCK_MODELS_U, ...STOCK_MODELS_L];
+    const STOCK_MODELS = STOCK_MODELS_L.slice();
   /* The stock maker now defaults to LiteRouter. Keep the same first choice. */
   const STOCK_DEFAULT_MODEL = "l:deepseek-v4.1-flash:free";
   const isLiteStockModel = (m) => String(m || "").startsWith("l:");
@@ -344,6 +344,7 @@
         key: "",
         model: p.model,
         models: p.models.slice(),
+        modelMeta: {},
         headers: {},
         note: p.note,
       };
@@ -362,7 +363,7 @@
       models: STOCK_MODELS.slice(),
       stockKeys: { unorouter: "", literouter: "" },
       headers: {},
-      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default; UnoRouter models still work. Same stock list as Make a mod.",
+      note: "Uses the keys the Workshop already ships with, read from its loaded script. LiteRouter is the default. UnoRouter stock is disabled by its owner, so only LiteRouter stock models are offered.",
     };
     return {
       schema: 1,
@@ -379,6 +380,8 @@
       temperature: 0.4,
       maxTokens: DEFAULT_MAX_TOKENS,
       historyTurns: 10,
+      contextTokens: 32000,
+      localApprovedTools: [],
       stream: true,
       localTools: true,
       autoApproveTools: false,
@@ -402,6 +405,7 @@
         out.providers[id] = { ...(out.providers[id] || { id, name: id, label: id, stock: false, custom: false, type: "openai", base: "", key: "", model: "", models: [], headers: {} }), ...p };
         if (!isObj(out.providers[id].headers)) out.providers[id].headers = {};
         if (!Array.isArray(out.providers[id].models)) out.providers[id].models = [];
+        if (!isObj(out.providers[id].modelMeta)) out.providers[id].modelMeta = {};
       }
     }
     if (!Array.isArray(out.customPrompts)) out.customPrompts = [];
@@ -416,12 +420,16 @@
       enabled: s.enabled !== false,
       autoApprove: !!s.autoApprove,
       allowedTools: Array.isArray(s.allowedTools) ? s.allowedTools.map(String) : [],
+      approvedTools: Array.isArray(s.approvedTools) ? s.approvedTools.map(String) : [],
       toolsCache: Array.isArray(s.toolsCache) ? s.toolsCache : [],
     }));
     out.mode = ["fast", "plan", "deep"].includes(out.mode) ? out.mode : "deep";
     out.temperature = clamp(num(out.temperature, 0.4), 0, 2);
     out.maxTokens = clamp(num(out.maxTokens, DEFAULT_MAX_TOKENS), 256, 32000);
     out.historyTurns = clamp(num(out.historyTurns, 10), 0, 30);
+    out.contextTokens = clamp(num(out.contextTokens, 32000), 4000, 200000);
+    if (!Array.isArray(out.localApprovedTools)) out.localApprovedTools = [];
+    out.localApprovedTools = out.localApprovedTools.map(String);
     out.maxChats = clamp(num(out.maxChats, MAX_CHATS), 5, 200);
     out.providerId = out.providers[out.providerId] ? out.providerId : "custom";
     return out;
@@ -453,6 +461,7 @@
       key: "",
       model: base.model,
       models: base.models.slice(),
+      modelMeta: {},
       headers: {},
       note: base.note,
     };
@@ -503,6 +512,7 @@
       aiPanel: null,
       aiWp: "",
       composerSig: "",
+      openDetails: {},
       chatStick: true,
       chatRendered: false,
       rendering: false,

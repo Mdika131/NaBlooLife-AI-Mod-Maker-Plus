@@ -7,6 +7,17 @@ code inspection, `npm test`, and live model-catalog checks (no chat completions 
 Severity: **High** = can break a run, lose work, or execute unsafe code · **Medium** =
 degrades quality/reliability for common cases · **Low** = polish, accessibility, observability.
 
+**Remediation status (1.2.5):** A1–A15 below are addressed in code (model override, retries,
+token-budgeted context, capability metadata + vision gate, parameter fallbacks, MCP early-exit/
+structured content/paging, separate tool approvals with validated Live Code writes/runs,
+sandbox smoke test, sanitised imports + export warning, exposed Remember-keys toggle, Google
+usage, preserved cards/focus, labelled controls, message edit/delete/regenerate, content
+search, and UnoRouter stock removed from the offered list). Residual limitations, by design or
+platform: MCP has no standalone GET SSE stream or resources/prompts/sampling; user keys remain
+plaintext in IndexedDB (browser origin storage — use the Remember-keys toggle off if that
+matters); the smoke test uses stubbed globals, not the full game; four LiteRouter stock ids
+remain absent from the live catalog but stay listed to mirror the game.
+
 ## License
 
 - `LICENSE` is the full GNU GPL v3 text and `package.json` declares `GPL-3.0-only`. Source

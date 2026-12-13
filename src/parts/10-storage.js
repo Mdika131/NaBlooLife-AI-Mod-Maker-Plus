@@ -430,16 +430,69 @@
     return { app: "AI Mod Maker+", version: VERSION, exportedAt: nowIso(), config, chats };
   }
 
+  function sanitizeImportedChat(c) {
+    if (!isObj(c) || !c.id || !Array.isArray(c.messages)) return null;
+    const messages = [];
+    for (const m of c.messages.slice(0, 500)) {
+      if (!isObj(m) || (m.role !== "user" && m.role !== "assistant")) continue;
+      const atts = [];
+      for (const a of Array.isArray(m.atts) ? m.atts.slice(0, 8) : []) {
+        if (!isObj(a)) continue;
+        if (a.k === "img" && /^data:image\/[a-z0-9.+-]+;base64,/i.test(String(a.data || "")) && String(a.data).length <= 2500000) {
+          atts.push({ k: "img", name: String(a.name || "").slice(0, 120), data: String(a.data) });
+        } else if (a.k === "file") {
+          atts.push({ k: "file", name: String(a.name || "file").slice(0, 120), text: String(a.text || "").slice(0, 100000) });
+        } else if (a.k === "sticker") {
+          atts.push({ k: "sticker", code: String(a.code || "").slice(0, 40), text: String(a.text || "").slice(0, 40) });
+        }
+      }
+      const toolLog = (Array.isArray(m.toolLog) ? m.toolLog.slice(0, 50) : []).filter(isObj).map((t) => ({
+        name: String(t.name || "").slice(0, 120),
+        args: isObj(t.args) ? t.args : {},
+        result: String(t.result || "").slice(0, 20000),
+        isError: !!t.isError,
+        ms: num(t.ms),
+        ts: num(t.ts),
+      }));
+      messages.push({
+        id: String(m.id || uid("m")).slice(0, 80),
+        role: m.role,
+        content: String(m.content || "").slice(0, 100000),
+        code: String(m.code || "").slice(0, 200000),
+        atts,
+        toolLog,
+        error: !!m.error,
+        errorText: String(m.errorText || "").slice(0, 500),
+        ts: num(m.ts),
+      });
+    }
+    if (!messages.length) return null;
+    return {
+      id: String(c.id).slice(0, 80),
+      title: String(c.title || "Imported chat").slice(0, 120),
+      titleAuto: !!c.titleAuto,
+      createdAt: num(c.createdAt),
+      updatedAt: num(c.updatedAt),
+      providerId: String(c.providerId || "").slice(0, 80),
+      model: String(c.model || "").slice(0, 160),
+      mode: ["fast", "plan", "deep"].includes(c.mode) ? c.mode : "deep",
+      messages,
+      resume: null,
+    };
+  }
+
   async function importData(data) {
     if (!isObj(data) || data.app !== "AI Mod Maker+") throw new Error("Not an AI Mod Maker+ export.");
+    const rawSize = JSON.stringify(data).length;
+    if (rawSize > 25000000) throw new Error("Import file is too large (max 25 MB).");
     if (isObj(data.config)) {
       S.cfg = mergeConfig({ ...S.cfg, ...data.config });
       await saveConfig();
     }
     if (Array.isArray(data.chats)) {
-      for (const c of data.chats) {
-        if (!c || !c.id || !Array.isArray(c.messages)) continue;
-        await saveChat(c);
+      for (const c of data.chats.slice(0, 200)) {
+        const clean = sanitizeImportedChat(c);
+        if (clean) await saveChat(clean);
       }
     }
     await listChats();

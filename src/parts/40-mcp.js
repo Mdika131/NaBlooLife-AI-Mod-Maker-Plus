@@ -72,7 +72,10 @@
         if (j && j.id === id) result = j;
       } else {
         await readSse(res, (j) => {
-          if (j && j.id === id && !result) result = j;
+          if (j && j.id === id && !result) {
+            result = j;
+            return true;
+          }
         });
       }
       if (!result) {
@@ -118,12 +121,15 @@
     let cursor = null,
       all = [],
       pages = 0;
+    const seen = new Set();
     do {
       const r = await mcpRpc(server, "tools/list", cursor ? { cursor } : {});
       if (r && Array.isArray(r.tools)) all.push(...r.tools);
       cursor = r && r.nextCursor;
       pages++;
-    } while (cursor && pages < 10);
+      if (cursor && seen.has(cursor)) break;
+      if (cursor) seen.add(cursor);
+    } while (cursor && pages < 50);
     st.tools = all.filter((t) => t && t.name);
     server.toolsCache = st.tools.map((t) => ({ name: t.name, description: String(t.description || "").slice(0, 200) }));
     saveConfigSoon();
@@ -133,6 +139,7 @@
   async function mcpCall(server, name, args) {
     const r = await mcpRpc(server, "tools/call", { name, arguments: isObj(args) ? args : {} });
     const parts = [];
+    if (r && r.structuredContent !== undefined) parts.push(JSON.stringify(r.structuredContent).slice(0, 8000));
     for (const c of (r && r.content) || []) {
       if (!c) continue;
       if (c.type === "text") parts.push(String(c.text || ""));

@@ -56,12 +56,36 @@
 
   function buildHistory(chat) {
     const limit = clamp(num(S.cfg.historyTurns, 10), 0, 30);
-    const list = (chat.messages || []).slice(-limit);
+    const sliced = (chat.messages || []).slice(-limit);
+    while (sliced.length > 1 && sliced[0].role !== "user") sliced.shift();
     let lastUser = -1;
-    list.forEach((m, i) => {
+    let lastCodeMsg = null;
+    sliced.forEach((m, i) => {
       if (m.role === "user") lastUser = i;
+      if (m.role === "assistant" && m.code) lastCodeMsg = m;
     });
-    return list.map((m, i) => messageToNeutral(m, i < list.length - 1 ? 2000 : 0, i === lastUser));
+    const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
+    const kept = [];
+    let tokens = 0;
+    for (let i = sliced.length - 1; i >= 0; i--) {
+      const m = sliced[i];
+      const shortCode = m.role === "assistant" && m.code && m !== lastCodeMsg ? 2000 : 0;
+      const neutral = messageToNeutral(m, shortCode, i === lastUser);
+      const est = estimateTokens(JSON.stringify(neutral)) + ((neutral.images || []).length * 1200);
+      if (kept.length && tokens + est > budget) break;
+      kept.unshift(neutral);
+      tokens += est;
+    }
+    while (kept.length > 1 && kept[0].role !== "user") kept.shift();
+    return kept;
+  }
+
+  function buildHistorySafe() {
+    try {
+      return S.chat ? buildHistory(S.chat) : [];
+    } catch {
+      return [];
+    }
   }
 
   function setStage(stage, extra) {
@@ -341,6 +365,7 @@
     let usage = checkpoint.usage || null;
     let collected = checkpoint.writtenText || "";
     let truncated = !!checkpoint.truncated;
+    let toolResultChars = (checkpoint.toolLog || []).reduce((n, t) => n + String((t && t.result) || "").length, 0);
     const startRound = Math.max(0, num(checkpoint.rounds, 0));
     for (let round = startRound; round < MAX_TOOL_ROUNDS; round++) {
       checkpoint.rounds = round;
@@ -379,6 +404,9 @@
         } catch (e) {
           result = { content: "Tool failed: " + String((e && e.message) || e), isError: true };
         }
+        const allowance = Math.max(2000, 60000 - toolResultChars);
+        result.content = truncate(String(result.content || ""), allowance);
+        toolResultChars += result.content.length;
         toolLog.push({
           name: (S.toolMap && S.toolMap[tc.name] && S.toolMap[tc.name].label) || tc.name,
           args: tc.args,
@@ -710,6 +738,14 @@
     if (S.run) return toast("Still working", "Wait for the current reply to finish, or press Stop.");
     if (!S.ready) await loadBoot();
     const chat = await ensureChat();
+    const hasImage = (atts || []).some((a) => a && a.k === "img");
+    if (hasImage) {
+      const cap = modelCapability(activeProvider(), activeModel());
+      if (cap.vision === false) {
+        toast("Vision not supported", "The selected model does not accept images. Pick a vision model or remove the photo.");
+        return;
+      }
+    }
     chat.resume = null; // a new request supersedes an interrupted one
     chat.messages.push({ id: uid("m"), role: "user", content, atts: atts || [], ts: Date.now(), providerId: provider().id, model: activeModel() });
     updateChatTitle(chat);

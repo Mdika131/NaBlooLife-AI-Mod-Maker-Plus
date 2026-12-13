@@ -174,6 +174,7 @@
       ".aipp-host{position:absolute;left:0;right:0;bottom:0;z-index:20;pointer-events:auto}",
       ".aipp-host .ig-bar{position:static;padding-bottom:calc(8px + env(safe-area-inset-bottom))}",
       ".aipp-host .ig-chip.quick{height:auto;display:inline-block;padding:7px 11px;border-radius:999px;white-space:nowrap;max-width:none;font-size:11.5px;color:var(--tx);cursor:pointer}",
+      ".ig-chip button.ig-chip-x{position:absolute;right:4px;top:2px;width:20px;height:20px;border:0;border-radius:50%;background:#000a;color:#fff;font:inherit;font-size:12px;line-height:20px;text-align:center;cursor:pointer;padding:0}",
       ".aipp-toast{display:none;position:absolute;left:10px;right:10px;bottom:10px;z-index:80;padding:10px 12px;border-radius:12px;background:#ff5b6b;color:#fff;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.3)}",
       ".aipp-toast.show{display:block}",
       "@media (prefers-reduced-motion:reduce){.ig-dots i{animation:none}}",
@@ -273,8 +274,7 @@
     if (p && p.stockKey) {
       const current = chatModel();
       const placeholder = current && STOCK_MODELS.includes(current) ? "" : '<option value="" disabled selected>Select a model…</option>';
-      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS_L.map(opt).join("") + "</optgroup>" +
-        '<optgroup label="UnoRouter">' + STOCK_MODELS_U.map(opt).join("") + "</optgroup>";
+      return '<optgroup label="LiteRouter">' + placeholder + STOCK_MODELS.map(opt).join("") + "</optgroup>";
     }
     const ids = [...new Set([...own, chatModel()].filter(Boolean))].filter(isChatModel);
     const placeholder = chatModel() && ids.includes(chatModel()) ? "" : '<option value="" disabled selected>Select a model…</option>';
@@ -298,7 +298,7 @@
     return [
       '<div class="ig-head" style="' + igVars() + '">',
       '<img class="ig-av" src="emoji/2728.png" alt="">',
-      "<div><b>Mod maker+</b><select data-aipp-change=\"chatModel\" title=\"Model\">" + modelOptions() + "</select></div>",
+      "<div><b>Mod maker+</b><select aria-label=\"Model\" data-aipp-change=\"chatModel\" title=\"Model\">" + modelOptions() + "</select></div>",
       '<button type="button" class="ipal" data-aipp-act="settings" data-tab="provider" title="' + esc(providerLabel(activeProvider())) + '">' + esc(providerLabel(activeProvider()).slice(0, 9)) + "</button>",
       '<button type="button" class="ipal on" data-aipp-act="mode" title="Reasoning depth">' + esc(modeName(activeMode())) + "</button>",
       servers ? '<button type="button" class="ipal" data-aipp-act="settings" data-tab="tools">MCP ' + servers + "</button>" : "",
@@ -343,17 +343,19 @@
     ].join("");
   }
 
-  function attChip(a, i) {
+  function attChip(a, i, interactive) {
     if (!a) return "";
-    if (a.k === "img") return '<div class="ig-chip"><img src="' + esc(a.data) + '" alt=""><u data-aipp-act="del-att" data-i="' + i + '">×</u></div>';
-    return '<div class="ig-chip">' + esc(a.name || a.text || "file") + '<u data-aipp-act="del-att" data-i="' + i + '">×</u></div>';
+    const del = interactive ? '<button type="button" class="ig-chip-x" aria-label="Remove attachment" data-aipp-act="del-att" data-i="' + i + '">×</button>' : "";
+    if (a.k === "img") return '<div class="ig-chip"><img src="' + esc(a.data) + '" alt="">' + del + "</div>";
+    return '<div class="ig-chip">' + esc(a.name || a.text || "file") + del + "</div>";
   }
 
-  function detail(summary, body, open, rawSummary) {
-    return '<details class="ix"' + (open ? " open" : "") + "><summary>" + (rawSummary ? summary : esc(summary)) + '</summary><div class="ixb">' + body + "</div></details>";
+  function detail(summary, body, open, rawSummary, key) {
+    const isOpen = open || (key && S.ui.openDetails && S.ui.openDetails[key]);
+    return '<details class="ix"' + (key ? ' data-aipp-detail="' + esc(key) + '"' : "") + (isOpen ? " open" : "") + "><summary>" + (rawSummary ? summary : esc(summary)) + '</summary><div class="ixb">' + body + "</div></details>";
   }
 
-  function planHtml(plan) {
+  function planHtml(plan, key) {
     if (!plan) return "";
     const li = (arr) => (arr && arr.length ? "<ul>" + arr.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "");
     return detail(
@@ -362,10 +364,13 @@
         "<b>APIs</b>" + (plan.apis && plan.apis.length ? "<ul>" + plan.apis.map((a) => "<li><code>" + esc(a.name) + "</code> — " + esc(a.why) + "</li>").join("") + "</ul>" : "<p>none listed</p>") +
         "<b>Risks</b>" + li(plan.risks) +
         (plan.openQuestions && plan.openQuestions.length ? "<b>Open questions</b>" + li(plan.openQuestions) : ""),
+      false,
+      false,
+      key,
     );
   }
 
-  function reviewHtml(r) {
+  function reviewHtml(r, key) {
     if (!r) return "";
     const badge = r.verdict === "pass" ? '<span class="ibadge ok">checked</span>'
       : r.verdict === "fix" ? '<span class="ibadge warn">issues</span>'
@@ -380,16 +385,17 @@
       issues + diff + (r.static ? "<p>" + r.static.stats.lines + " lines · ~" + r.static.stats.tokens + " tokens</p>" : ""),
       !!(r.issues && r.issues.length),
       true,
+      key,
     );
   }
 
-  function toolsHtml(log) {
+  function toolsHtml(log, key) {
     if (!log || !log.length) return "";
     const body = log
       .map((t) => "<p><b>" + esc(t.name) + "</b> " + (t.isError ? '<span class="ibadge err">error</span>' : '<span class="ibadge ok">ok</span>') + (t.ms ? " " + t.ms + "ms" : "") + "</p>" +
         "<pre>" + esc(JSON.stringify(t.args || {}, null, 2).slice(0, 900)) + "</pre><pre>" + esc(truncate(t.result, 2500)) + "</pre>")
       .join("");
-    return detail("Tools used (" + log.length + ")", body);
+    return detail("Tools used (" + log.length + ")", body, false, false, key);
   }
 
   function codeCard(m, id) {
@@ -402,7 +408,8 @@
       '<button type="button" class="s" data-aipp-act="copy" data-id="' + esc(id) + '">Copy code</button>',
       "</div>",
       '<div class="iact"><button type="button" data-aipp-act="download" data-id="' + esc(id) + '">Save .js</button>' +
-      '<button type="button" data-aipp-act="improve" data-id="' + esc(id) + '">Improve</button></div>',
+      '<button type="button" data-aipp-act="improve" data-id="' + esc(id) + '">Improve</button>' +
+      '<button type="button" data-aipp-act="regenerate" data-id="' + esc(id) + '">Regenerate</button></div>',
       "</div>",
     ].join("");
   }
@@ -418,9 +425,12 @@
     const showTime = !i || !list[i - 1] || m.ts - list[i - 1].ts > 30 * 60000;
     const time = showTime ? '<div class="ig-time">' + esc(igTime(m.ts)) + "</div>" : "";
     if (m.role === "user") {
-      const atts = (m.atts || []).map(attChip).join("");
+      const atts = (m.atts || []).map((a) => attChip(a, 0, false)).join("");
       return time + '<div class="ig-row me"><div class="ig-col">' + atts +
-        (m.content ? '<div class="ig-b">' + esc(m.content) + "</div>" : "") + "</div></div>";
+        (m.content ? '<div class="ig-b">' + esc(m.content) + "</div>" : "") +
+        '<div class="iact"><button type="button" data-aipp-act="edit-msg" data-id="' + id + '">Edit</button>' +
+        '<button type="button" data-aipp-act="del-msg" data-id="' + id + '">Delete</button></div>' +
+        "</div></div>";
     }
     if (m.error) {
       return time + '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col"><div class="ig-b ierr">' +
@@ -432,12 +442,12 @@
     return [
       time,
       '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col">',
-      m.reasoning && S.cfg.nativeReasoning ? detail("Thinking", '<pre class="ig-code">' + esc(truncate(m.reasoning, 8000)) + "</pre>") : "",
-      planHtml(m.plan),
+      m.reasoning && S.cfg.nativeReasoning ? detail("Thinking", '<pre class="ig-code">' + esc(truncate(m.reasoning, 8000)) + "</pre>", false, false, id + ":think") : "",
+      planHtml(m.plan, id + ":plan"),
       split.prose ? '<div class="ig-b">' + esc(split.prose) + "</div>" : "",
       codeCard({ code: split.code }, id),
-      reviewHtml(m.review),
-      toolsHtml(m.toolLog),
+      reviewHtml(m.review, id + ":review"),
+      toolsHtml(m.toolLog, id + ":tools"),
       "</div></div>",
     ].join("");
   }
@@ -455,11 +465,11 @@
     const code = d.code || split.code;
     return [
       '<div class="ig-row"><img class="ig-av" src="emoji/2728.png" alt=""><div class="ig-col">',
-      planHtml(d.plan),
+      planHtml(d.plan, "pending:plan"),
       prose ? '<div class="ig-b">' + esc(prose) + '</div><div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span></div>' : '<div class="ig-b"><span class="ig-dots"><i></i><i></i><i></i></span> ' + esc(labels[S.run.stage] || "Working") + "</div>",
-      reviewHtml(d.review),
+      reviewHtml(d.review, "pending:review"),
       code ? '<div class="ig-b"><div class="ig-code">' + esc(truncate(code, 30000)) + "</div></div>" : "",
-      toolsHtml(d.toolLog),
+      toolsHtml(d.toolLog, "pending:tools"),
       "</div></div>",
     ].join("");
   }
@@ -476,7 +486,13 @@
       return '<div class="ig-panel">' + EMOJIS.map((e) => '<button type="button" data-aipp-act="aiemo">' + e + "</button>").join("") + "</div>";
     }
     if (panel === "sticker") {
-      return '<div class="ig-panel">' + STICKERS.map((c) => '<button type="button" data-aipp-act="aistk" data-code="' + c + '"><img src="emoji/' + c + '.png" alt=""></button>').join("") + "</div>";
+      return '<div class="ig-panel">' + STICKERS.map((c) => {
+        let label = "Sticker";
+        try {
+          label = String.fromCodePoint(...c.split("-").map((h) => parseInt(h, 16)));
+        } catch {}
+        return '<button type="button" aria-label="Send sticker ' + esc(label) + '" data-aipp-act="aistk" data-code="' + c + '"><img src="emoji/' + c + '.png" alt=""></button>';
+      }).join("") + "</div>";
     }
     return "";
   }
@@ -489,7 +505,7 @@
       : "";
     return [
       '<div class="ig-bar" style="' + igVars() + '"' + bg + ">",
-      atts.length ? '<div class="ig-chips">' + atts.map(attChip).join("") + "</div>" : "",
+      atts.length ? '<div class="ig-chips">' + atts.map((a, i) => attChip(a, i, true)).join("") + "</div>" : "",
       '<div class="ig-chips">' + QUICK_PROMPTS.map((q) => '<button type="button" class="ig-chip quick" data-aipp-act="quick">' + esc(q) + "</button>").join("") + "</div>",
       composerPanelHtml(),
       '<div class="ig-pill">',
@@ -586,11 +602,16 @@
       ? ' style="background:linear-gradient(' + (igLight() ? "rgba(255,255,255,.6),rgba(255,255,255,.6)" : "rgba(0,0,0,.4),rgba(0,0,0,.4)") + '),url(' + esc(wallpaperSrc(S.ui.aiWp)) + ') center/cover"'
       : "";
     S.ui.chatRendered = true;
+    const ae = document.activeElement;
+    const focusKey =
+      ae && list.contains(ae) && ae.dataset && ae.dataset.aippAct
+        ? { act: ae.dataset.aippAct, id: ae.dataset.id || "", tab: ae.dataset.tab || "" }
+        : null;
     S.ui.rendering = true;
     list.innerHTML = [
       '<div class="ig" style="' + igVars() + '">',
       headerHtml(),
-      '<div id="aippStatus" class="aipp-status' + (S.ui.status ? " on" : "") + '">' + esc(S.ui.status || "") + "</div>",
+      '<div id="aippStatus" role="status" aria-live="polite" class="aipp-status' + (S.ui.status ? " on" : "") + '">' + esc(S.ui.status || "") + "</div>",
       '<div class="ig-msgs"' + bg + ">" + introHtml() + msgs.map((m, i) => msgHtml(m, i, msgs)).join("") + pendingHtml() + resumeHtml() + "</div>",
       '<div id="aippSpacer" style="height:150px"></div>',
       "</div>",
@@ -600,6 +621,16 @@
     mountToast();
     list.scrollTop = follow ? list.scrollHeight : prevTop;
     setStatus(S.ui.status || "");
+    if (focusKey) {
+      const target = qsa('[data-aipp-act="' + focusKey.act + '"]', list).find(
+        (el) => (el.dataset.id || "") === focusKey.id && (el.dataset.tab || "") === focusKey.tab,
+      );
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {}
+      }
+    }
     requestAnimationFrame(() => {
       S.ui.rendering = false;
     });

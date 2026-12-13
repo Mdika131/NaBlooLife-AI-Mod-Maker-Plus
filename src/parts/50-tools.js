@@ -268,8 +268,6 @@
 
   /* Live Code lives in the same page as this mod. Its in-page API works on a phone,
    * in a browser tab or in an installed app — no Node bridge or token required. */
-  const LIVE_ALLOWED = new Set();
-
   function liveCodeApi() {
     const editor = window.NAB_LIVE_EDITOR;
     return editor && editor.inPage ? editor.inPage : null;
@@ -285,10 +283,24 @@
   }
 
   async function approveLiveCode(name, args) {
-    if (S.cfg.autoApproveTools || LIVE_ALLOWED.has(name)) return true;
-    const pseudo = { name: "Live Code", autoApprove: false, allowedTools: [...LIVE_ALLOWED] };
+    if (S.cfg.autoApproveTools || (S.cfg.localApprovedTools || []).includes(name)) return true;
+    const pseudo = { name: "Live Code", autoApprove: false, approvedTools: (S.cfg.localApprovedTools || []).slice() };
     const ok = await approveTool(pseudo, name, args);
-    if (pseudo.allowedTools.includes(name)) LIVE_ALLOWED.add(name);
+    if (pseudo.approvedTools.includes(name)) {
+      S.cfg.localApprovedTools = pseudo.approvedTools.slice();
+      await saveConfig();
+    }
+    return ok;
+  }
+
+  async function approveLocalRead(name, args) {
+    if (S.cfg.autoApproveTools || (S.cfg.localApprovedTools || []).includes(name)) return true;
+    const pseudo = { name: "This device", autoApprove: false, approvedTools: (S.cfg.localApprovedTools || []).slice() };
+    const ok = await approveTool(pseudo, name, args);
+    if (pseudo.approvedTools.includes(name)) {
+      S.cfg.localApprovedTools = pseudo.approvedTools.slice();
+      await saveConfig();
+    }
     return ok;
   }
 
@@ -396,7 +408,9 @@
         const path = String((args && args.path) || "").trim();
         if (!path) return { content: "Missing path.", isError: true };
         const content = String((args && args.content) || "");
-        if (!(await approveLiveCode("live_code_write_file", { path, bytes: content.length }))) {
+        const check = validateMod(content);
+        if (!check.ok) return { content: "Live Code write blocked by validation:\n" + JSON.stringify(check.issues, null, 2), isError: true };
+        if (!(await approveLiveCode("live_code_write_file", { path, bytes: content.length, preview: content.slice(0, 1200), validation: check.issues.slice(0, 3) }))) {
           return { content: "The player declined the Live Code write.", isError: true };
         }
         try {
@@ -416,7 +430,15 @@
         if (!api) return liveCodeMissing();
         const path = String((args && args.path) || "").trim();
         if (!path) return { content: "Missing path.", isError: true };
-        if (!(await approveLiveCode("live_code_run_file", { path }))) {
+        let check = null;
+        try {
+          const file = await api.readFile(path);
+          check = validateMod(file && file.content);
+          if (!check.ok) return { content: "Live Code run blocked by validation:\n" + JSON.stringify(check.issues, null, 2), isError: true };
+        } catch (e) {
+          return { content: "Could not read the file before running: " + String((e && e.message) || e), isError: true };
+        }
+        if (!(await approveLiveCode("live_code_run_file", { path, validation: check ? check.issues.slice(0, 3) : [] }))) {
           return { content: "The player declined the Live Code run.", isError: true };
         }
         try {
@@ -446,6 +468,10 @@
     if (meta.kind === "local") {
       const tool = LOCAL_TOOLS.find((t) => t.name === meta.localName);
       if (!tool) throw new Error("Local tool missing: " + meta.localName);
+      if (meta.localName === "read_installed_mod" || meta.localName === "live_code_read_file" || meta.localName === "live_code_console") {
+        const gateArgs = meta.localName === "read_installed_mod" ? { id: safeArgs.id || "" } : { path: safeArgs.path || "", limit: safeArgs.limit || "" };
+        if (!(await approveLocalRead(meta.localName, gateArgs))) return { content: "The player declined this read.", isError: true };
+      }
       return tool.run(safeArgs, signal);
     }
     const server = (S.cfg.mcpServers || []).find((s) => s.id === meta.serverId);
@@ -457,6 +483,70 @@
     result.ms = Date.now() - started;
     result.label = meta.label;
     return result;
+  }
+
+  function sandboxSmokeTest(code) {
+    return new Promise((resolve) => {
+      try {
+        if (!document || typeof document.createElement !== "function" || !("iframe" in document.createElement("iframe"))) {
+          return resolve({ ok: true, skipped: true });
+        }
+      } catch {
+        return resolve({ ok: true, skipped: true });
+      }
+      const errors = [];
+      let done = false;
+      let timer = 0;
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try {
+          frame.remove();
+        } catch {}
+        resolve(v);
+      };
+      frame.onerror = () => finish({ ok: true, skipped: true });
+      frame.onload = () => {
+        try {
+          const w = frame.contentWindow;
+          if (!w || !w.document) return finish({ ok: true, skipped: true });
+          w.addEventListener("error", (e) => errors.push(String((e && e.message) || (e && e.error) || "error").slice(0, 200)));
+          try {
+            w.fetch = () => Promise.reject(new Error("Network disabled in smoke test"));
+          } catch {}
+          try {
+            w.XMLHttpRequest = undefined;
+          } catch {}
+          try {
+            w.navigator.sendBeacon = () => false;
+          } catch {}
+          w.state = { age: 30, birthYear: 1996, money: 1000, cash: 100, dead: false, job: null, country: "Test", stats: { Happiness: 50, Health: 50, Smarts: 50, Looks: 50 }, family: [], cars: [] };
+          w.say = () => {};
+          w.renderStats = () => {};
+          w.notice = () => {};
+          w.jCard = () => {};
+          w.play = () => {};
+          w.MOD_SWITCH = { menuRow: () => {} };
+          w.MOD_SOURCES = { register: () => true };
+          const btn = w.document.createElement("button");
+          btn.id = "ageBtn";
+          w.document.body.appendChild(btn);
+          const s = w.document.createElement("script");
+          s.textContent = String(code == null ? "" : code);
+          w.document.head.appendChild(s);
+        } catch (e) {
+          return finish({ ok: false, error: String((e && e.message) || e).slice(0, 200) });
+        }
+        setTimeout(() => finish(errors.length ? { ok: false, error: errors[0] } : { ok: true }), 300);
+      };
+      frame.srcdoc = "<!doctype html><html><head></head><body></body></html>";
+      document.body.appendChild(frame);
+      timer = setTimeout(() => finish(errors.length ? { ok: false, error: errors[0] } : { ok: true, skipped: true }), 1500);
+    });
   }
 
   function syntaxCheck(code) {

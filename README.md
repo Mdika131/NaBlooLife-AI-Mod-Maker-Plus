@@ -13,7 +13,7 @@ Built and tested against the current NaBlooLife Overhaul Workshop
 |---|---|
 | Stock layout | Keeps the original DM-style chat: bubbles, avatar, timestamps, model picker, seven themes, wallpapers, emoji / file / photo / sticker bar. |
 | BYOK | 12 provider presets and unlimited provider profiles. Keys stay on the device; no key is shipped. |
-| Workshop stock | A separate, read-only profile uses the keys the Workshop already ships with, read at runtime from the loaded game script. All 51 stock ids are listed: 36 LiteRouter ids (default) and 15 UnoRouter ids. LiteRouter ids are routed to `api.literouter.com` with the LiteRouter key; the `l:` prefix is stripped before the request. |
+| Workshop stock | A separate, read-only profile uses the LiteRouter key the Workshop already ships with, read at runtime from the loaded game script. The 36 LiteRouter stock ids are listed (default first); UnoRouter stock models are no longer offered because their owner disabled that key. BYOK UnoRouter still works with your own key. |
 | Custom system prompt | Editable prompt with Balanced / Strict / UI-first / Minimal / Blank presets, saved presets, and `{{API}}`, `{{PLAN}}`, `{{TOOLS}}`, `{{DATE}}`. |
 | Chain-of-thought | **Fast** (one call), **Plan** (plan → code), **Deep** (plan → code → review → repair). Plans, reviews and thinking are shown as collapsible cards. |
 | MCP | Streamable HTTP servers, paginated `tools/list`, `tools/call`, approval prompts, tool logs. Built-in local tools for API lookup, validation, installed mods, and Live Code files on any device. |
@@ -39,16 +39,16 @@ The Workshop itself must already be installed — this add-on uses `FL_WORKSHOP`
 
 ### Workshop stock (no key needed)
 
-The **Workshop stock** profile reads `AI_KEY` and `AI_KEY_L` from the already-loaded
-`scripts/tools/workshop.js` at runtime. Both are scrambled in the game with its own `_d()`
-routine, so the add-on decodes them the same way, in memory. The keys and endpoints are
+The **Workshop stock** profile reads `AI_KEY_L` from the already-loaded
+`scripts/tools/workshop.js` at runtime. It is scrambled in the game with its own `_d()`
+routine, so the add-on decodes it the same way, in memory. The key and endpoint are
 read-only and hidden in the UI; they are never written to IndexedDB, exports, or this
 repository. If the active profile has no key, sending falls back to this profile.
 
 **LiteRouter is the default** (`l:deepseek-v4.1-flash:free`). Model ids that start with
 `l:` are sent to `https://api.literouter.com/v1` with the LiteRouter key and the prefix is
-stripped. The other stock ids still go to `https://api.unorouter.com/v1` with the UnoRouter
-key, so both routers keep working.
+stripped. **UnoRouter stock models are no longer offered**: their owner disabled the shipped
+UnoRouter key, so those ids return 401. BYOK UnoRouter with your own key is unaffected.
 
 This relies on the keys the Workshop ships publicly. If you would rather not use them, pick
 any BYOK profile instead.

@@ -73,17 +73,44 @@
     };
   }
 
+  function retryAfterMs(res, raw) {
+    try {
+      const h = res.headers && res.headers.get && res.headers.get("retry-after");
+      if (h) {
+        const n = Number(h);
+        if (Number.isFinite(n)) return clamp(n * 1000, 0, 30000);
+        const t = Date.parse(h);
+        if (Number.isFinite(t)) return clamp(t - Date.now(), 0, 30000);
+      }
+    } catch {}
+    const m = /retry[-_ ]after"?\s*[:=]?\s*"?(\d+(?:\.\d+)?)/i.exec(String(raw || ""));
+    return m ? clamp(Number(m[1]) * 1000, 0, 30000) : 0;
+  }
+
+  const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+  const isRetryableError = (e) => {
+    if (!e || (e.message && /^Stopped\./.test(e.message))) return false;
+    if (e.retryable === true) return true;
+    if (e.status && RETRYABLE_STATUS.has(e.status)) return true;
+    return /timed out|timeout|network|fetch failed|ECONNRESET|ETIMEDOUT|Failed to fetch|Load failed/i.test(String(e.message || e));
+  };
+
   function fetchError(e, p, timedOut, userStopped) {
-    if (userStopped) return new Error("Stopped.");
-    if (timedOut) return new Error("The provider took too long to answer (3 minute limit).");
-    if (e && e.name === "AbortError") return new Error("Stopped.");
-    if (e instanceof TypeError) {
-      return new Error(
+    let err;
+    if (userStopped) err = new Error("Stopped.");
+    else if (timedOut) err = new Error("The provider took too long to answer (3 minute limit).");
+    else if (e && e.name === "AbortError") err = new Error("Stopped.");
+    else if (e instanceof TypeError) {
+      err = new Error(
         "Could not reach " + p.name + ". In a browser the provider must allow requests from " + host() +
           " (CORS). Check the base URL. " + String(e.message || ""),
       );
-    }
-    return new Error(String((e && e.message) || e));
+      err.retryable = true;
+    } else err = new Error(String((e && e.message) || e));
+    if (e && e.status) err.status = e.status;
+    if (e && e.retryAfterMs) err.retryAfterMs = e.retryAfterMs;
+    if (timedOut) err.retryable = true;
+    return err;
   }
 
   async function providerError(res, p) {
@@ -106,7 +133,11 @@
     else if (s >= 500) msg = p.name + " had a server error (" + s + ").";
     else msg = p.name + " returned HTTP " + s + ".";
     if (detail && detail !== msg) msg += " " + detail;
-    return new Error(msg);
+    const err = new Error(msg);
+    err.status = s;
+    err.retryable = RETRYABLE_STATUS.has(s);
+    err.retryAfterMs = retryAfterMs(res, raw);
+    return err;
   }
 
   async function readSse(res, onData) {
@@ -143,16 +174,48 @@
           .map((l) => l.slice(5).trimStart())
           .join("\n");
         if (!data || data === "[DONE]") continue;
+        let stop = false;
         try {
-          onData(JSON.parse(data));
+          stop = onData(JSON.parse(data)) === true;
         } catch {
           // keepalive / comment / non-JSON chunk
+        }
+        if (stop) {
+          try {
+            await reader.cancel();
+          } catch {}
+          return;
         }
       }
     }
   }
 
   const reasoningModel = (model) => /(^|[^a-z])(o1|o3|o4|gpt-5|reasoner|reasoning|thinking)([^a-z]|$)/i.test(String(model || ""));
+
+  function resolveModel(p, o) {
+    return String((o && o.model) || (S.run && S.run.checkpoint && S.run.checkpoint.model) || (p && p.model) || "");
+  }
+
+  function modelCapability(p, model) {
+    const meta = (p && p.modelMeta && p.modelMeta[String(model || "")]) || {};
+    return { vision: meta.vision, tools: meta.tools, text: meta.text, contextTokens: meta.contextTokens };
+  }
+
+  function sleepAbort(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) return reject(new Error("Stopped."));
+      const t = setTimeout(resolve, ms);
+      if (signal)
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(t);
+            reject(new Error("Stopped."));
+          },
+          { once: true },
+        );
+    });
+  }
 
   function toOpenAIMessages(system, messages) {
     const out = [];
@@ -331,14 +394,15 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const route = stockRoute(p, p.model);
+    const route = stockRoute(p, resolveModel(p, o));
     const model = route.model;
     const body = {
       model,
       messages: toOpenAIMessages(o.system, o.messages),
       stream: streaming,
     };
-    if (reasoningModel(model)) {
+    const officialOpenAI = /api\.openai\.com/i.test(String(p.base || ""));
+    if (officialOpenAI && reasoningModel(model)) {
       body.temperature = 1;
       body.max_completion_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     } else {
@@ -347,9 +411,9 @@
     }
     if (o.tools && o.tools.length) {
       body.tools = toolDefsOpenAI(o.tools);
-      body.tool_choice = "auto";
+      // No tool_choice: several compatible endpoints reject it but accept tools.
     }
-    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter|unorouter|literouter|chutes/i.test(p.id)) {
+    if (S.cfg.nativeReasoning && p.type === "openai" && /openrouter\.ai|unorouter\.com|literouter\.com|chutes/i.test(String(p.base || "") + " " + String(p.id || ""))) {
       body.reasoning = { effort: S.cfg.reasoningEffort || "medium" };
     }
     // No response_format: several free OpenAI-compatible endpoints reject it.
@@ -418,14 +482,14 @@
     let maxTokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 1024, 32000);
     let temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 1);
     const body = {
-      model: String(p.model || ""),
+      model: resolveModel(p, o),
       max_tokens: maxTokens,
       system: o.system || "",
       messages: toAnthropicMessages(o.messages),
       stream: streaming,
     };
     if (o.tools && o.tools.length) body.tools = toolDefsAnthropic(o.tools);
-    if (S.cfg.nativeReasoning) {
+    if (S.cfg.nativeReasoning && !o._noThinking) {
       body.thinking = { type: "enabled", budget_tokens: clamp(Math.floor(maxTokens / 2), 1024, maxTokens - 1024) };
       maxTokens = body.max_tokens = Math.max(maxTokens, body.thinking.budget_tokens + 1024);
       temperature = body.temperature = 1;
@@ -499,7 +563,7 @@
     const p = o.provider,
       ab = makeAbort(o.signal);
     const streaming = o.stream !== false;
-    const model = String(p.model || "").replace(/^models\//, "");
+    const model = resolveModel(p, o).replace(/^models\//, "");
     const body = {
       contents: toGoogleMessages(o.messages),
       generationConfig: {
@@ -509,7 +573,7 @@
     };
     if (o.system) body.systemInstruction = { parts: [{ text: String(o.system) }] };
     if (o.tools && o.tools.length) body.tools = [{ functionDeclarations: toolDefsGoogle(o.tools) }];
-    if (S.cfg.nativeReasoning) {
+    if (S.cfg.nativeReasoning && !o._noThinking) {
       body.generationConfig.thinkingConfig = { includeThoughts: true, thinkingBudget: Math.min(8192, Math.floor(body.generationConfig.maxOutputTokens / 2)) };
     }
     // The JSON-only instruction lives in the prompt; some Gemini models reject
@@ -522,7 +586,8 @@
       if (!res.ok) throw await providerError(res, p);
       let text = "",
         reasoning = "",
-        finish = "";
+        finish = "",
+        usage = null;
       const calls = new Map();
       const readParts = (parts) => {
         for (const part of parts || []) {
@@ -547,13 +612,19 @@
       await readSse(res, (j) => {
         if (!j || j.raw) return;
         if (j.error) throw new Error(String(j.error.message || j.error));
+        if (j.usageMetadata)
+          usage = {
+            promptTokens: j.usageMetadata.promptTokenCount || 0,
+            completionTokens: j.usageMetadata.candidatesTokenCount || 0,
+            totalTokens: j.usageMetadata.totalTokenCount || 0,
+          };
         if (j.promptFeedback && j.promptFeedback.blockReason) throw new Error("Google blocked the prompt: " + j.promptFeedback.blockReason);
         const c = j.candidates && j.candidates[0];
         if (!c) return;
         readParts(c.content && c.content.parts);
         if (c.finishReason) finish = c.finishReason;
       });
-      return { text, reasoning, toolCalls: finishCalls(calls), finish, usage: null };
+      return { text, reasoning, toolCalls: finishCalls(calls), finish, usage };
     } catch (e) {
       throw fetchError(e, p, ab.timedOut(), !!(o.signal && o.signal.aborted));
     } finally {
@@ -561,14 +632,49 @@
     }
   }
 
-  function streamChat(o) {
+  function streamChatOnce(o) {
     const p = o.provider;
     if (!p) return Promise.reject(new Error("No provider selected."));
     if (!p.base) return Promise.reject(new Error("Set a base URL for " + p.name + " in Settings."));
-    if (!p.model) return Promise.reject(new Error("Pick a model in Settings."));
+    if (!resolveModel(p, o)) return Promise.reject(new Error("Pick a model in Settings."));
     if (p.type === "anthropic") return streamAnthropic(o);
     if (p.type === "google") return streamGoogle(o);
     return streamOpenAI(o);
+  }
+
+  async function streamChat(o) {
+    const p = o.provider;
+    if (!p) throw new Error("No provider selected.");
+    if (!p.base) throw new Error("Set a base URL for " + p.name + " in Settings.");
+    const model = resolveModel(p, o);
+    if (!model) throw new Error("Pick a model in Settings.");
+    const opts = { ...o, model };
+    if (opts.tools && modelCapability(p, model).tools === false) opts.tools = [];
+    let emitted = false;
+    const emit = opts.onEvent;
+    opts.onEvent = (ev) => {
+      emitted = true;
+      if (emit) emit(ev);
+    };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await streamChatOnce(opts);
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (!emitted && S.cfg.nativeReasoning && !opts._noThinking && /thinking|thought_signature|thoughtSignature/i.test(msg) && (p.type === "google" || p.type === "anthropic")) {
+          opts._noThinking = true;
+          continue;
+        }
+        if (!emitted && opts.tools && opts.tools.length && !opts._noTools && /tool|function.?call|tool_choice/i.test(msg)) {
+          opts._noTools = true;
+          opts.tools = [];
+          continue;
+        }
+        if (emitted || attempt >= 2 || !isRetryableError(e) || (o.signal && o.signal.aborted)) throw e;
+        const wait = e.retryAfterMs ? clamp(e.retryAfterMs, 250, 30000) : Math.min(4000, 600 * Math.pow(2, attempt) + Math.random() * 250);
+        await sleepAbort(wait, o.signal);
+      }
+    }
   }
 
   function complete(o) {
@@ -595,13 +701,41 @@
       if (!res.ok) throw await providerError(res, p);
       const j = await res.json().catch(() => ({}));
       let ids = [];
-      if (Array.isArray(j.data)) ids = j.data.map((x) => (typeof x === "string" ? x : x && x.id)).filter(Boolean);
-      else if (Array.isArray(j.models)) ids = j.models
-        .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
-        .map((m) => String(m.name || "").replace(/^models\//, ""))
-        .filter(Boolean);
-      ids = [...new Set(ids.map(String))].filter(isChatModel).sort((a, b) => a.localeCompare(b));
+      const meta = {};
+      const putMeta = (id, item) => {
+        if (!id || !isObj(item)) return;
+        const arch = isObj(item.architecture) ? item.architecture : isObj(item.capabilities) ? item.capabilities : item;
+        const inputs = arch.input_modalities || arch.inputModalities || item.input_modalities || [];
+        const outputs = arch.output_modalities || arch.outputModalities || item.output_modalities || [];
+        const m = {};
+        if (Array.isArray(inputs) && inputs.length) m.vision = inputs.includes("image");
+        if (typeof arch.tools === "boolean") m.tools = arch.tools;
+        else if (typeof item.supports_tools === "boolean") m.tools = item.supports_tools;
+        else if (typeof item.supportsTools === "boolean") m.tools = item.supportsTools;
+        if (Array.isArray(outputs) && outputs.length) m.text = outputs.includes("text");
+        const ctxLen = item.context_length || item.inputTokenLimit || item.max_model_len;
+        if (ctxLen) m.contextTokens = Number(ctxLen) || undefined;
+        if (Object.keys(m).length) meta[String(id)] = m;
+      };
+      if (Array.isArray(j.data)) {
+        ids = j.data.map((x) => {
+          const id = typeof x === "string" ? x : x && x.id;
+          if (id && isObj(x)) putMeta(String(id), x);
+          return id;
+        }).filter(Boolean);
+      } else if (Array.isArray(j.models)) {
+        ids = j.models
+          .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
+          .map((m) => {
+            const id = String(m.name || "").replace(/^models\//, "");
+            if (id) putMeta(id, m);
+            return id;
+          })
+          .filter(Boolean);
+      }
+      ids = [...new Set(ids.map(String))].filter((id) => isChatModel(id) && meta[id]?.text !== false).sort((a, b) => a.localeCompare(b));
       p.models = ids;
+      p.modelMeta = meta;
       saveConfigSoon();
       return ids;
     } catch (e) {
