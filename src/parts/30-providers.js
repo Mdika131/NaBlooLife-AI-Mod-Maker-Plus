@@ -181,6 +181,21 @@
         }
       }
     }
+    // Flush a final event that arrived without the trailing blank line.
+    buf += decoder.decode();
+    const tailData = buf
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trimStart())
+      .join("\n")
+      .trim();
+    if (tailData && tailData !== "[DONE]") {
+      try {
+        onData(JSON.parse(tailData));
+      } catch {}
+    }
   }
 
   const reasoningModel = (model) => /(^|[^a-z])(o1|o3|o4|gpt-5|reasoner|reasoning|thinking)([^a-z]|$)/i.test(String(model || ""));
@@ -396,10 +411,10 @@
     };
     const officialOpenAI = /api\.openai\.com/i.test(String(p.base || ""));
     if (officialOpenAI && reasoningModel(model)) {
-      body.temperature = 1;
+      if (!o._noTemperature) body.temperature = 1;
       body.max_completion_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     } else {
-      body.temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 2);
+      if (!o._noTemperature) body.temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 2);
       body.max_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     }
     if (o.tools && o.tools.length) {
@@ -486,7 +501,7 @@
       body.thinking = { type: "enabled", budget_tokens: clamp(Math.floor(maxTokens / 2), 1024, maxTokens - 1024) };
       maxTokens = body.max_tokens = Math.max(maxTokens, body.thinking.budget_tokens + 1024);
       temperature = body.temperature = 1;
-    } else body.temperature = temperature;
+    } else if (!o._noTemperature) body.temperature = temperature;
 
     try {
       const res = await fetch(baseUrl(p) + "/messages", { method: "POST", headers: authHeaders(p), body: JSON.stringify(body), signal: ab.signal });
@@ -560,7 +575,7 @@
     const body = {
       contents: toGoogleMessages(o.messages),
       generationConfig: {
-        temperature: clamp(num(o.temperature, S.cfg.temperature), 0, 2),
+        ...(o._noTemperature ? {} : { temperature: clamp(num(o.temperature, S.cfg.temperature), 0, 2) }),
         maxOutputTokens: clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000),
       },
     };
@@ -662,6 +677,21 @@
           opts._noTools = true;
           opts.tools = [];
           continue;
+        }
+        if (!emitted && opts.stream !== false && /stream|text\/event-stream/i.test(msg)) {
+          opts.stream = false;
+          continue;
+        }
+        if (!emitted && !opts._noTemperature && /temperature/i.test(msg)) {
+          opts._noTemperature = true;
+          continue;
+        }
+        if (!emitted && /max[_ ]?(tokens|completion|output)|context.*(length|limit|window)|too (large|long)|request.*too large/i.test(msg)) {
+          const cur = clamp(num(opts.maxTokens, S.cfg.maxTokens), 256, 32000);
+          if (cur > 512) {
+            opts.maxTokens = Math.max(512, Math.floor(cur / 2));
+            continue;
+          }
         }
         if (emitted || attempt >= 2 || !isRetryableError(e) || (o.signal && o.signal.aborted)) throw e;
         const wait = e.retryAfterMs ? clamp(e.retryAfterMs, 250, 30000) : Math.min(4000, 600 * Math.pow(2, attempt) + Math.random() * 250);

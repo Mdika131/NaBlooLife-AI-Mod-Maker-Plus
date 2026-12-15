@@ -1,4 +1,4 @@
-# Release notes — AI Mod Maker+ v1.3.0
+# Release notes — AI Mod Maker+ v1.3.1
 
 Ready-to-paste text for GitHub Releases and the Workshop update field.
 
@@ -6,69 +6,40 @@ Ready-to-paste text for GitHub Releases and the Workshop update field.
 
 ## GitHub release
 
-### AI Mod Maker+ v1.3.0 — standalone
+### AI Mod Maker+ v1.3.1 — generation reliability fixes
 
-The game disabled its own maker, so this mod becomes fully standalone. Breaking change for
-stock-profile users: **BYOK only** now.
+**Fixed**
 
-**Standalone entry**
+- Final streaming chunk no longer lost when an SSE response ends without a trailing blank
+  line (replies could arrive empty or cut off).
+- Unsupported provider parameters no longer kill the turn: stream-unsupported endpoints retry
+  non-streaming, temperature/thinking rejections retry once without them, and
+  `max_tokens`/context-too-large errors retry with a halved output budget.
+- Context budget adapts to the model's reported context size, so small free models are no
+  longer overflowed by default history.
+- First-run setup: sending with no key/model now opens Settings → Provider with an explanation
+  and keeps your draft, instead of posting and erroring.
 
-- Own **AI Mod Maker+** row in the Main Menu (Custom Mods section). No Workshop maker needed.
-- Proper on/off lifecycle: toggling the source in Settings removes/restores it without reload.
-- Legacy Workshop-row hook kept as a fallback if the game re-adds that row.
+**Still in this build (1.3.0)**
 
-**BYOK only**
+- Standalone Main Menu entry (`AI Mod Maker+`), proper on/off lifecycle.
+- BYOK only — no bundled keys or model ids. Fetch models after adding your key.
+- Resume checkpoints, Plan/Deep review+repair, tool validation, sandbox install smoke test.
 
-- The Workshop stock profile, bundled stock model ids, and runtime key decoding are removed.
-- Add your own key (LiteRouter/UnoRouter/OpenRouter/OpenAI/Anthropic/Gemini/Groq/DeepSeek/
-  Mistral/Ollama/LM Studio/custom), press **Fetch models**, pick a model.
-- Old stock chats are remapped to your active BYOK profile; saved stock profiles are dropped.
+**Install:** Settings → Custom Mod Sources → pick `ai-mod-maker-plus.js` → enable →
+Main Menu → AI Mod Maker+. Re-pick the file after updating.
 
-**Agent reliability**
-
-- Per-chat model honoured everywhere; replies labelled with the model actually used.
-- Transient failures retry with backoff/`Retry-After`; unsupported thinking/tool params fall back once.
-- Token-budgeted context with compaction summary; newest complete file kept intact.
-- Planner/reviewer JSON retries once with an explicit correction when unparseable.
-- Tool arguments validated against their schemas before execution, with corrective errors.
-- Capability-aware providers (vision/tools metadata), Google usage parsed, no forced `tool_choice`.
-
-**Safety**
-
-- Tool approvals bind to the exact tool; sensitive reads prompt; Live Code writes/runs are
-  validated with content-aware approval.
-- Installs smoke-test in a sandboxed iframe (network disabled) before injecting.
-- Imports sanitised/capped; export warns; Remember-keys toggle exposed.
-
-**UI**
-
-- Cards/focus survive streaming; labelled controls and live status; edit/delete/regenerate
-  messages; rename chats; content search; diagnostics copy on errors.
-
-**Install**
-
-1. Game → **Settings → Custom Mod Sources → Pick a .js file**
-2. Pick `ai-mod-maker-plus.js` from the release assets
-3. Turn the source on
-4. Open **Main Menu → AI Mod Maker+**
-
-Re-pick the file after updating (Custom Mod Sources keeps its own copy).
-
-**Compatibility:** current NaBlooLife Overhaul (`workshop.js?v=19`, mod loader). No game files
-modified.
-
-**License:** GPL-3.0-only for this add-on. Unofficial; NaBlooLife belongs to its authors.
+**License:** GPL-3.0-only. Unofficial; NaBlooLife belongs to its authors.
 
 ---
 
 ## Workshop / listing update
 
-**v1.3.0 — standalone, BYOK only**
+**v1.3.1 — generation fixes**
 
-- Own Main Menu entry. Works without the game's disabled maker.
-- Removed stock profile/keys/models — bring your own key and fetch models.
-- Resume checkpoints, retries, token-budgeted context, tool validation.
-- Safer tool approvals and sandboxed install smoke test.
-- Editing/regenerating messages, chat rename/search, diagnostics copy.
+- Fixed lost final streaming chunk (empty/cut-off replies).
+- Auto-fallback for unsupported stream/temperature/thinking params and oversized requests.
+- Context budget adapts to small models.
+- Clear first-run guidance instead of a failed send.
 
 Reinstall the `.js` after updating.

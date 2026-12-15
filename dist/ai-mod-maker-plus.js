@@ -13,7 +13,7 @@
 
   if (window.AI_MOD_MAKER_PLUS) return;
 
-  const VERSION = "1.3.0";
+  const VERSION = "1.3.1";
   const NAMESPACE = "aipp";
   const DB_NAME = "aipp-store";
   const DB_VERSION = 1;
@@ -1413,6 +1413,21 @@
         }
       }
     }
+    // Flush a final event that arrived without the trailing blank line.
+    buf += decoder.decode();
+    const tailData = buf
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trimStart())
+      .join("\n")
+      .trim();
+    if (tailData && tailData !== "[DONE]") {
+      try {
+        onData(JSON.parse(tailData));
+      } catch {}
+    }
   }
 
   const reasoningModel = (model) => /(^|[^a-z])(o1|o3|o4|gpt-5|reasoner|reasoning|thinking)([^a-z]|$)/i.test(String(model || ""));
@@ -1628,10 +1643,10 @@
     };
     const officialOpenAI = /api\.openai\.com/i.test(String(p.base || ""));
     if (officialOpenAI && reasoningModel(model)) {
-      body.temperature = 1;
+      if (!o._noTemperature) body.temperature = 1;
       body.max_completion_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     } else {
-      body.temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 2);
+      if (!o._noTemperature) body.temperature = clamp(num(o.temperature, S.cfg.temperature), 0, 2);
       body.max_tokens = clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000);
     }
     if (o.tools && o.tools.length) {
@@ -1718,7 +1733,7 @@
       body.thinking = { type: "enabled", budget_tokens: clamp(Math.floor(maxTokens / 2), 1024, maxTokens - 1024) };
       maxTokens = body.max_tokens = Math.max(maxTokens, body.thinking.budget_tokens + 1024);
       temperature = body.temperature = 1;
-    } else body.temperature = temperature;
+    } else if (!o._noTemperature) body.temperature = temperature;
 
     try {
       const res = await fetch(baseUrl(p) + "/messages", { method: "POST", headers: authHeaders(p), body: JSON.stringify(body), signal: ab.signal });
@@ -1792,7 +1807,7 @@
     const body = {
       contents: toGoogleMessages(o.messages),
       generationConfig: {
-        temperature: clamp(num(o.temperature, S.cfg.temperature), 0, 2),
+        ...(o._noTemperature ? {} : { temperature: clamp(num(o.temperature, S.cfg.temperature), 0, 2) }),
         maxOutputTokens: clamp(num(o.maxTokens, S.cfg.maxTokens), 256, 32000),
       },
     };
@@ -1894,6 +1909,21 @@
           opts._noTools = true;
           opts.tools = [];
           continue;
+        }
+        if (!emitted && opts.stream !== false && /stream|text\/event-stream/i.test(msg)) {
+          opts.stream = false;
+          continue;
+        }
+        if (!emitted && !opts._noTemperature && /temperature/i.test(msg)) {
+          opts._noTemperature = true;
+          continue;
+        }
+        if (!emitted && /max[_ ]?(tokens|completion|output)|context.*(length|limit|window)|too (large|long)|request.*too large/i.test(msg)) {
+          const cur = clamp(num(opts.maxTokens, S.cfg.maxTokens), 256, 32000);
+          if (cur > 512) {
+            opts.maxTokens = Math.max(512, Math.floor(cur / 2));
+            continue;
+          }
         }
         if (emitted || attempt >= 2 || !isRetryableError(e) || (o.signal && o.signal.aborted)) throw e;
         const wait = e.retryAfterMs ? clamp(e.retryAfterMs, 250, 30000) : Math.min(4000, 600 * Math.pow(2, attempt) + Math.random() * 250);
@@ -2883,7 +2913,14 @@
       if (m.role === "user") lastUser = i;
       if (m.role === "assistant" && m.code) lastCodeMsg = m;
     });
-    const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
+    const configured = clamp(num(S.cfg && S.cfg.contextTokens, 32000), 4000, 200000);
+    let metaCap = 0;
+    try {
+      metaCap = modelCapability(activeProvider(), activeModel()).contextTokens;
+    } catch {}
+    const budget = metaCap
+      ? clamp(Math.min(configured, Math.max(4000, num(metaCap) - num(S.cfg && S.cfg.maxTokens, DEFAULT_MAX_TOKENS) - 1500)), 4000, 200000)
+      : configured;
     const kept = [];
     let tokens = 0;
     const keptIdx = new Set();
@@ -3574,6 +3611,20 @@
     if (S.run) return toast("Still working", "Wait for the current reply to finish, or press Stop.");
     if (!S.ready) await loadBoot();
     const chat = await ensureChat();
+    if (!keyReady()) {
+      S.ui.draftText = content;
+      S.ui.atts = (atts || []).slice();
+      S.ui.tab = "provider";
+      renderSettings();
+      return toast("Add your API key first", "This standalone mod ships no key. Paste one in Settings → Provider, fetch models, then send again.");
+    }
+    if (!modelReady()) {
+      S.ui.draftText = content;
+      S.ui.atts = (atts || []).slice();
+      S.ui.tab = "provider";
+      renderSettings();
+      return toast("Pick a model first", "Press Fetch models in Settings, choose one, then send again. Your draft is kept.");
+    }
     const hasImage = (atts || []).some((a) => a && a.k === "img");
     if (hasImage) {
       const cap = modelCapability(activeProvider(), activeModel());

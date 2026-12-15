@@ -7,6 +7,22 @@ The project follows [Semantic Versioning](https://semver.org/). The format is ba
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-12-15
+
+### Fixed
+
+- **Lost final streaming chunk.** SSE responses that end without a trailing blank line had
+  their last chunk discarded, which could make a reply arrive empty or cut off. The tail is
+  now flushed (regression-tested).
+- **Unsupported provider parameters no longer kill the turn.** Stream-unsupported endpoints
+  retry non-streaming, temperature/thinking rejections retry once without them, and
+  `max_tokens`/context-too-large errors retry with a halved output budget.
+- **Context budget adapts to the model.** When `/models` metadata reports a context size,
+  history is capped to fit it instead of silently overflowing small free models.
+- **First-run setup no longer fails mid-turn.** Sending with no key or no model opens
+  Settings → Provider with an explanation and keeps your draft/attachments, instead of
+  posting the message and erroring.
+
 ## [1.3.0] — 2026-12-13
 
 The game disabled its own maker (row hidden upstream; UnoRouter stock key rejected), so
@@ -299,7 +315,8 @@ First public release.
   repository.
 - Generated mods are not sandboxed. Read the code before installing.
 
-[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.5...v1.3.0
 [1.2.5]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/Mdika131/NaBlooLife-AI-Mod-Maker-Plus/compare/v1.2.3...v1.2.4

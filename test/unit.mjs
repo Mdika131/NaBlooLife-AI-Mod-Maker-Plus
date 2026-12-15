@@ -31,7 +31,7 @@ const sandbox = {
   console: { log() {}, warn() {} },
   setTimeout, clearTimeout, setInterval, clearInterval,
   AbortController, TextDecoder, TextEncoder, Blob, URL,
-  structuredClone, crypto: globalThis.crypto,
+  structuredClone, crypto: globalThis.crypto, Response, ReadableStream, Headers,
   fetch: async () => { throw new Error("no network in unit test"); },
 };
 sandbox.window = sandbox;
@@ -269,5 +269,26 @@ const liveRun = JSON.parse((await liveTool("live_code_run_file").run({ path: "un
 assert.equal(liveRun.ok, true, "Live Code run tool runs a file");
 const liveConsole = JSON.parse((await liveTool("live_code_console").run({ limit: 5 })).content);
 assert.ok(liveConsole.some((e) => e.text === "hello"), "Live Code console tool returns entries");
+
+// SSE streams that end without a trailing blank line must still deliver the last chunk.
+{
+  const enc = new TextEncoder();
+  const payload = 'data: {"choices":[{"delta":{"content":"tail"}}]}\n';
+  const res = new Response(
+    new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(payload));
+        c.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+  const seen = [];
+  await I.readSse(res, (j) => {
+    seen.push(j);
+  });
+  assert.equal(seen.length, 1, "final SSE chunk without blank line is flushed");
+  assert.equal(seen[0].choices[0].delta.content, "tail");
+}
 
 console.log("unit tests passed (" + fs.statSync(path.join(root, "dist", "ai-mod-maker-plus.js")).size + " bytes)");

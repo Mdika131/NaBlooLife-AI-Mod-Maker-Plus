@@ -52,7 +52,14 @@
       if (m.role === "user") lastUser = i;
       if (m.role === "assistant" && m.code) lastCodeMsg = m;
     });
-    const budget = clamp(num(S.cfg.contextTokens, 32000), 4000, 200000);
+    const configured = clamp(num(S.cfg && S.cfg.contextTokens, 32000), 4000, 200000);
+    let metaCap = 0;
+    try {
+      metaCap = modelCapability(activeProvider(), activeModel()).contextTokens;
+    } catch {}
+    const budget = metaCap
+      ? clamp(Math.min(configured, Math.max(4000, num(metaCap) - num(S.cfg && S.cfg.maxTokens, DEFAULT_MAX_TOKENS) - 1500)), 4000, 200000)
+      : configured;
     const kept = [];
     let tokens = 0;
     const keptIdx = new Set();
@@ -743,6 +750,20 @@
     if (S.run) return toast("Still working", "Wait for the current reply to finish, or press Stop.");
     if (!S.ready) await loadBoot();
     const chat = await ensureChat();
+    if (!keyReady()) {
+      S.ui.draftText = content;
+      S.ui.atts = (atts || []).slice();
+      S.ui.tab = "provider";
+      renderSettings();
+      return toast("Add your API key first", "This standalone mod ships no key. Paste one in Settings → Provider, fetch models, then send again.");
+    }
+    if (!modelReady()) {
+      S.ui.draftText = content;
+      S.ui.atts = (atts || []).slice();
+      S.ui.tab = "provider";
+      renderSettings();
+      return toast("Pick a model first", "Press Fetch models in Settings, choose one, then send again. Your draft is kept.");
+    }
     const hasImage = (atts || []).some((a) => a && a.k === "img");
     if (hasImage) {
       const cap = modelCapability(activeProvider(), activeModel());
